@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
 from .. import config, taxonomy
@@ -254,6 +254,9 @@ def brief(grade: HomeworkGrade) -> dict:
         "created_at": grade.created_at,
         "finished_at": grade.finished_at,
         "reviewed_at": grade.reviewed_at,
+        # 最后一次「保存进度」（0042）。前端打开这一页时把「已保存 HH:MM」恢复成它 ——
+        # 老师上次存到几点、这次接着改，靠的就是这一行（断点续改的锚点）。
+        "progress_at": grade.progress_at,
     }
 
 
@@ -2602,6 +2605,202 @@ def confirm_grade(db: Session, gid: int, payload: GradeConfirmIn) -> HomeworkGra
     #    算个总分出来就是把"没判"当成"0 分"（见 models 里 score 可空的理由）。
     db.commit()
     return grade
+
+
+# ---------------------------------------------------------------- 保存点 / 断点续改
+#
+# 用户 2026-12-02：「批改文档要支持手动保存和自动保存；存下来的文档可能是没批改完
+# 的半成品，这是允许的；之后重新打开这个半成品，要能接着上次的进度继续批改。
+# 自动保存每半小时一次。半成品就存在作业存档里，作为正式作业 —— 所以在作业存档处
+# 直接加「继续批改」入口，而不是另设草稿区。」
+#
+# ★ 这一整节的前提：**没有「草稿」，也没有第二份正文**。
+#   判定 / 笔迹 / 框 / 跳过页都是即时落库的（见 models 里 progress_at 的说明），
+#   一条 `homework_grades` 行本来就是一份半成品。所以这里既不新开表、也不复制内容，
+#   只回答两个问题：① 这份算不算「还没干完」 ② 老师上次存到几点。
+
+# 一定算「没干完」的三个状态：正在跑 / 批完待核对 / 部分页失败
+RESUMABLE_STATUSES = ("running", "reviewing", "partial")
+
+# 「建档了但可能没人动过」的那个状态。真实库里躺着一批调试留下的空壳
+# （total=4、done=0、没线没框没笔迹，33 条）—— 把它们列成半成品，老师打开学生页
+# 会看到一屏「未完成」，而里面一件事都没干过。所以这一个状态要再问一句「动过没有」。
+QUEUED_STATUS = "queued"
+
+
+def _teacher_work(db: Session, gids: list[int]) -> dict[int, tuple[int, int]]:
+    """每份批改「老师动过多少」：`{gid: (框/段数, 笔迹数)}`。
+
+    一次查完，不逐份 N+1 —— 一个学生的存档可能几十条，逐条数会让学生页多出
+    几十次查询（`archive_store.list_for_student` 的注释里踩过同一个坑）。
+
+    ⚠️ 只数**老师画的**：AI 判的框在 `blocks_of` 里现算，本来就不在这两张表里，
+       所以这里数出来的一定是老师的劳动（分割线/框 = regions，笔迹 = marks）。
+    """
+    out: dict[int, tuple[int, int]] = {int(g): (0, 0) for g in gids}
+    if not gids:
+        return out
+    for gid, n in db.execute(
+        select(HomeworkGradeRegion.grade_id, func.count())
+        .where(HomeworkGradeRegion.grade_id.in_(gids))
+        .group_by(HomeworkGradeRegion.grade_id)
+    ).all():
+        cur = out.get(int(gid), (0, 0))
+        out[int(gid)] = (int(n), cur[1])
+    for gid, n in db.execute(
+        select(HomeworkGradeMark.grade_id, func.count())
+        .where(HomeworkGradeMark.grade_id.in_(gids))
+        .group_by(HomeworkGradeMark.grade_id)
+    ).all():
+        cur = out.get(int(gid), (0, 0))
+        out[int(gid)] = (cur[0], int(n))
+    return out
+
+
+def is_unfinished(grade: HomeworkGrade, regions: int = 0, marks: int = 0) -> bool:
+    """这份批改该不该出现在「继续批改」里。**判据唯一出处**（前端不再抄一份）。
+
+    · running / reviewing / partial —— 算。分别是「正在跑」「批完了没核对」
+      「有页没批出来」，三种都还有活要干。
+    · queued —— **只有真有人动过才算**（画过线/框、画过笔迹，或者登记过保存点）。
+      空壳记录（建档后一次都没打开）不算：那不是半成品，是没开始。
+    · done / failed —— 不算。一个已经确认过，一个整份没批成（要重批，不是「继续」）。
+    """
+    st = str(grade.status or "")
+    if st in RESUMABLE_STATUSES:
+        return True
+    if st == QUEUED_STATUS:
+        return bool(regions or marks or grade.progress_at)
+    return False
+
+
+def _work_summary(db: Session, grade: HomeworkGrade) -> dict:
+    """这一份「干到哪一步了」：题目数 / 已核对数 / 笔迹数 / 页数。单份用。"""
+    items, reviewed = 0, 0
+    row = db.execute(
+        select(func.count(),
+               func.sum(case((HomeworkGradeItem.status == "approved", 1), else_=0)))
+        .where(HomeworkGradeItem.grade_id == grade.id,
+               # 只数**显示中的那一代**（0038）：重批期间库里同时有两代，
+               # 不筛会把两批题加在一起，「12 题里核对了 20 题」这种数就出来了。
+               HomeworkGradeItem.run_no == int(grade.item_run or 0))
+    ).one()
+    items = int(row[0] or 0)
+    reviewed = int(row[1] or 0)
+    reg, marks = _teacher_work(db, [grade.id]).get(grade.id, (0, 0))
+    return {"items": items, "reviewed": reviewed, "marks": marks, "regions": reg}
+
+
+def mark_progress(db: Session, gid: int, auto: bool = False) -> dict:
+    """登记一次「保存进度」。手动保存与每半小时的自动保存**走同一条路**。
+
+    ⚠️ 它**不写任何批改内容**：判定、笔迹、框在点下去的那一刻就已经在库里了
+       （workbench 那边「保存」做的事是「把本机还没送出去的补发掉 + 存下分割草稿」，
+       这一层看不到那些）。所以这里是幂等的 —— 重复调用只刷新时间戳。
+    ⚠️ `done` / `failed` 不登记，但**不抛异常**：自动保存每半小时跑一次，
+       抛异常就是每半小时弹一次错。回一句人话（`why`），前端手动保存时照说不误。
+    """
+    grade = get_grade(db, gid)
+    st = str(grade.status or "")
+    if st in ("done", "failed"):
+        why = ("这份已经确认过了，不用再保存" if st == "done"
+               else "这份整份都没批成，重批一次才有进度可存")
+        return {
+            "id": grade.id, "saved_at": grade.progress_at, "auto": bool(auto),
+            "status": st, "resumable": False, "why": why,
+            "total": grade.total, "done": grade.done,
+            **_work_summary(db, grade),
+        }
+
+    grade.progress_at = _now()
+    db.commit()
+    db.refresh(grade)
+    out = {
+        "id": grade.id,
+        "saved_at": grade.progress_at,
+        "auto": bool(auto),
+        "status": st,
+        "resumable": True,
+        "why": "",
+        "total": grade.total,
+        "done": grade.done,
+        **_work_summary(db, grade),
+    }
+    # 「上次保存」能不能用来接着改：算不算半成品是**同一把尺子**（is_unfinished），
+    # 两处各判一次迟早会漂 —— 比如这边认 queued+有笔迹、那边不认。
+    out["can_resume"] = is_unfinished(grade, out["regions"], out["marks"])
+    return out
+
+
+def unfinished_of_student(db: Session, sid: int, limit: int = 50) -> list[dict]:
+    """这个学生**还没干完**的批改（新的在前）—— 学生页「作业存档 → 继续批改」吃这一份。
+
+    与 `archive_store.list_for_student`（存档文件）并列：一份是「还没批完的活」，
+    一份是「批完留档的 PDF」。老师要的是**同一个列表**里两种状态分得清，
+    所以两边各自给数据、前端合并展示，不在库里硬塞成一张表
+    （存档记录天生要有文件；半成品没有文件，硬塞一条空 `rel_path` 会让
+     下载 / 预览 / 删除三条路都要加特例）。
+    """
+    rows = list(db.scalars(
+        select(HomeworkGrade)
+        .where(HomeworkGrade.student_id == int(sid),
+               HomeworkGrade.owner_id == config.OWNER_ID,
+               HomeworkGrade.status.in_(tuple(RESUMABLE_STATUSES) + (QUEUED_STATUS,)))
+        .order_by(HomeworkGrade.id.desc())
+        .limit(max(1, min(limit, 200)))
+    ).all())
+    if not rows:
+        return []
+
+    work = _teacher_work(db, [g.id for g in rows])
+    # 逐题计数一次查完（同上，不 N+1）。run_no 要跟每份自己的 item_run 对，
+    # 所以 join 回主表比较，不在 Python 里再筛一遍。
+    counts: dict[int, tuple[int, int]] = {}
+    for gid, n, rv in db.execute(
+        select(HomeworkGradeItem.grade_id, func.count(),
+               func.sum(case((HomeworkGradeItem.status == "approved", 1), else_=0)))
+        .join(HomeworkGrade, HomeworkGrade.id == HomeworkGradeItem.grade_id)
+        .where(HomeworkGradeItem.grade_id.in_([g.id for g in rows]),
+               HomeworkGradeItem.run_no == HomeworkGrade.item_run)
+        .group_by(HomeworkGradeItem.grade_id)
+    ).all():
+        counts[int(gid)] = (int(n or 0), int(rv or 0))
+
+    # 课时信息（列表里要说清「这是哪节课的作业」）
+    lids = {g.lesson_id for g in rows if g.lesson_id}
+    meta: dict[int, tuple[str, str]] = {}
+    if lids:
+        for lid, topic, start_at in db.execute(
+            select(Lesson.id, Lesson.topic, Lesson.start_at).where(Lesson.id.in_(lids))
+        ).all():
+            meta[lid] = (topic or "", start_at or "")
+
+    out: list[dict] = []
+    for g in rows:
+        reg, marks = work.get(g.id, (0, 0))
+        if not is_unfinished(g, reg, marks):
+            continue          # queued 的空壳：建档了，但一次都没动过
+        items, reviewed = counts.get(g.id, (0, 0))
+        topic, start_at = meta.get(g.lesson_id or 0, ("", ""))
+        out.append({
+            "id": g.id,
+            "student_id": g.student_id,
+            "lesson_id": g.lesson_id,
+            "lesson_start_at": start_at,
+            "lesson_topic": topic,
+            "status": g.status,
+            "pages": g.total,
+            "done": g.done,
+            "failed": g.failed,
+            "items": items,
+            "reviewed": reviewed,      # 已核对（点了「核对过」的题数）
+            "marks": marks,            # 老师画的笔迹条数
+            "regions": reg,            # 分割线/框的段数
+            "progress_at": g.progress_at,
+            "created_at": g.created_at,
+            "finished_at": g.finished_at,
+        })
+    return out
 
 
 # ---------------------------------------------------------------- 页图

@@ -884,9 +884,13 @@
               <div style="flex:1"></div>
               <!-- ★ 保存（Ctrl+S）。画到一半手是停在纸上的，所以键盘也要能用。
                    这个按钮做三件事：① 本机草稿队列补发 ② 分割草稿有改动一并存
-                   ③ 明确回答「存住没有」。批改本身是自动落库的，它不改变这一点。 -->
+                   ③ 明确回答「存住没有」。批改本身是自动落库的，它不改变这一点。
+                   另外每半小时会自动存一次（AUTO_SAVE_MS，用户 2026-12-02 定）——
+                   存下来的是「进度」，没批完也照样是学生页作业存档里的一条，
+                   从那儿点「继续批改」就接着这一份改。 -->
               <el-button size="small" type="success" plain :loading="saving" :disabled="!gid"
-                         @click="saveNow" :title="'保存这份批改（Ctrl+S）'">💾 保存</el-button>
+                         @click="saveNow"
+                         :title="'保存这份批改（Ctrl+S）· 每半小时也会自动存一次'">💾 保存</el-button>
               <span class="save-state" :class="{ warn: pendingMarkCount || dirty, ok: !pendingMarkCount && !dirty && savedAt }">
                 <template v-if="pendingMarkCount">● 未保存 {{ pendingMarkCount }} 笔</template>
                 <template v-else-if="dirty">● 分割改动未保存</template>
@@ -1514,6 +1518,17 @@ const BACK = {
  *  前端先挡一层，老师就不用为一次手抖看一个红色报错。 */
 const MIN_GAP = 20;
 
+/** ★ 自动保存间隔：**每半小时**（用户 2026-12-02 定）。
+ *
+ *  「每半小时」不是「每半小时问一次服务端」——这个页面本来就是每画一笔就落库的
+ *  （见 saveNow 的说明）。定时器要解决的是另外两件事：
+ *    ① 本机草稿队列里万一积了几笔没传上去（断网、请求被取消），隔半小时自动补发；
+ *    ② 把「上次保存到几点」登记到服务端（`POST /{gid}/save`）——
+ *       学生页「作业存档 → 继续批改」那一行就显示它，老师才敢相信点进去的是刚才那份。
+ *  ⚠️ 只是「这半小时里真的动过这个页面」才存（看 `_lastAct`）：老师开着页面去吃饭，
+ *     回来不该看到「已保存 03:30」这种没人干活的时间点。 */
+const AUTO_SAVE_MS = 30 * 60 * 1000;
+
 /** 一个框被算作「整页宽」的容差（8 ≈ 纸面 0.8%）。框选很难恰好贴着左右页边。 */
 const FULL_TOL = 8;
 
@@ -1980,10 +1995,27 @@ const app = createApp({
     /* Ctrl+V 贴截图（用户点名要「从剪贴板缓存上传」）。挂 window 而不是拖拽区：
        老师截图的时候光标不一定在哪，绑在某个容器上会「有时灵有时不灵」。 */
     window.addEventListener('paste', this.onBasisPaste);
+    /* ★ 每半小时的自动保存（2026-12-02）。`_lastAct` 记录「最后一次碰这个页面」，
+       自动保存只在「这半小时里动过」时才真的存 —— 免得开着页面过夜也每半小时写一次，
+       第二天顶栏写着「已保存 03:30」而老师那会儿在睡觉。 */
+    this._lastAct = Date.now();
+    this._autoFailWarned = false;
+    this._autoTimer = setInterval(() => { this.autoSave(); }, AUTO_SAVE_MS);
+    this._actOff = () => { this._lastAct = Date.now(); };
+    ['pointerdown', 'keydown', 'paste'].forEach((ev) =>
+      window.addEventListener(ev, this._actOff, true));
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('paste', this.onBasisPaste);
+    /* ⚠️ 定时器和那几个活动监听必须一起收：不清的话切到别的页面/别的批改，
+       后台还在每半小时往旧 gid 写保存点（`this.gid` 变了就写到新的那份上去）。 */
+    if (this._autoTimer) { clearInterval(this._autoTimer); this._autoTimer = 0; }
+    if (this._actOff) {
+      ['pointerdown', 'keydown', 'paste'].forEach((ev) =>
+        window.removeEventListener(ev, this._actOff, true));
+      this._actOff = null;
+    }
     this.stopPoll(); this.teardownLazy(); this.teardownDraft();
   },
   methods: {
@@ -2582,12 +2614,45 @@ const app = createApp({
       this.g = Object.assign({}, this.g, d, this.dirty ? keep : {});
     },
     /** 记下「最后一次真的落到服务端」的时刻。只在**确实写成功**之后调。 */
-    noteSaved() {
+    noteSaved(iso) {
+      const raw = String(iso || '');
+      if (raw.length >= 16) {
+        /* 服务端给的保存点（progress_at）。**跨天的要带日期**：老师第二天打开页面，
+           顶栏写「已保存 20:30:15」会让人以为就是刚才 —— 实际那是昨晚那一份。 */
+        const d = new Date(raw);
+        if (!isNaN(d.getTime())) {
+          const p2 = (n) => String(n).padStart(2, '0');
+          const hm = p2(d.getHours()) + ':' + p2(d.getMinutes());
+          const today = new Date();
+          this.savedAt = d.toDateString() === today.toDateString()
+            ? hm + ':' + p2(d.getSeconds())
+            : p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + hm;
+          return;
+        }
+      }
       const d = new Date();
       const p2 = (n) => String(n).padStart(2, '0');
       this.savedAt = p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
     },
-    /** ★ 保存（按钮 / Ctrl+S）。
+    /** 把「存到几点」登记到服务端 —— 学生页「作业存档」里那一行显示的就是它。
+     *
+     *  ⚠️ 失败**不抛**：登记失败只说明这一份暂时不会出现在「继续批改」列表的
+     *     时间戳上，而笔迹/判定早就进库了。为这个打断一次成功的保存，是拿小事砸大事。
+     *  ⚠️ `done` / `failed` 服务端会回 resumable=false + 一句人话，这里不弹——
+     *     自动保存每半小时跑一次，弹一次就是骚扰一次。 */
+    async noteProgress(auto) {
+      if (!this.gid) return null;
+      try {
+        return await this.api('/api/homework-grades/' + this.gid + '/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ auto: !!auto }),
+        });
+      } catch (e) {
+        return null;
+      }
+    },
+    /** ★ 保存（按钮 / Ctrl+S / 每半小时的自动保存）。
      *
      *  这个页面**本来就是自动落库**的：每画一笔就 POST 一次，没送出去的存在本机
      *  （`gradeDraft.js`），下次打开自动补发。所以「保存」不是「把笔迹写进去」，
@@ -2597,10 +2662,15 @@ const app = createApp({
      *    ② `saveRegions(true)` —— 分割线/框有改动就一并存（Ctrl+S 不能只存一半）
      *    ③ `flushPending({quiet:true})` —— 补发笔迹；失败**抛异常**（不是悄悄返回 0）
      *    ④ 复核队列空了没有 —— 这是唯一可信的「已保存」判据
+     *    ⑤ `noteProgress()` —— 打一个服务端保存点（学生页「继续批改」显示的时间）
      *
      *  ⚠️ 失败时**什么都不能清**：本机队列不清、笔迹不删。老师点了保存没成功，
-     *     页面上那一笔必须还在，下一次打开还得能补发（用户要求「避免数据丢失」）。 */
-    async saveNow() {
+     *     页面上那一笔必须还在，下一次打开还得能补发（用户要求「避免数据丢失」）。
+     *  ⚠️ `opts.auto` 只影响**要不要弹提示**，不影响存什么 —— 自动保存和手动保存
+     *     必须存出同一个结果，否则「自动存的和手动存的不是一回事」这种问题
+     *     半年后才有人发现。 */
+    async saveNow(opts) {
+      const auto = !!(opts && opts.auto);
       if (!this.gid || this.saving) return;
       this.saving = true;
       try {
@@ -2612,18 +2682,41 @@ const app = createApp({
         const left = this._draft ? this._draft.marks().length : 0;
         if (left) throw new Error('还有 ' + left + ' 笔没传上去');
         this.noteSaved();
-        ElementPlus.ElMessage.success('已保存 ' + this.savedAt);
+        const r = await this.noteProgress(auto);
+        if (r && r.saved_at) this.noteSaved(r.saved_at);   // 以服务端那个保存点为准
+        this._autoFailWarned = false;
+        if (!auto) ElementPlus.ElMessage.success('已保存 ' + this.savedAt);
       } catch (e) {
         /* 失败也**保留全部批改内容**：本机队列（localStorage）与页面上的笔迹都不动。
          * 提示里要说清楚「还在本地」，否则老师会以为白画了、重画一遍。 */
-        ElementPlus.ElMessage.error({
-          message: '保存失败：' + (e && e.message ? e.message : '网络异常')
-            + ' —— 批改内容还在本机，没丢；稍后再点一次「保存」或刷新页面会自动重试',
-          duration: 8000,
-        });
+        const msg = '保存失败：' + (e && e.message ? e.message : '网络异常')
+          + ' —— 批改内容还在本机，没丢；稍后再点一次「保存」或刷新页面会自动重试';
+        if (auto) {
+          /* 自动保存失败只说一次：断网一下午的话，每半小时弹一个红条等于把人逼疯。
+             顶栏那个「● 未保存 N 笔」一直在，说一次就够他判断要不要处理。 */
+          if (!this._autoFailWarned) {
+            this._autoFailWarned = true;
+            ElementPlus.ElMessage.warning({ message: '自动保存没成功 —— ' + msg, duration: 6000 });
+          }
+        } else {
+          ElementPlus.ElMessage.error({ message: msg, duration: 8000 });
+        }
       } finally {
         this.saving = false;
       }
+    },
+    /** ★ 每半小时的自动保存（`AUTO_SAVE_MS`）。
+     *
+     *  「这半小时里真的动过这个页面」才存 —— 判据是 `_lastAct`（mounted 里挂了
+     *  pointerdown / keydown 监听）。老师开着页面去吃饭，回来不该看到
+     *  「已保存 03:30」这种没人干活的时间点；而只要他在画、在点、在打字，
+     *  就一定会被这半小时一次的节奏覆盖到。
+     *  ⚠️ 走 saveNow 而不是另写一套：两套保存迟早出现「自动存了笔迹、没存分割」。 */
+    async autoSave() {
+      if (!this.gid || !this.g) return;
+      if (Date.now() - (this._lastAct || 0) > AUTO_SAVE_MS) return;   // 半小时没碰过 → 不打扰
+      if (this.g.status === 'done' || this.g.status === 'failed') return;
+      await this.saveNow({ auto: true });
     },
 
     /* ==================== 新建批改（上传作业）====================
@@ -3089,6 +3182,10 @@ const app = createApp({
     /** 把服务端的详情摊进「分割草稿」。**刷新页也不丢已保存的分割**就靠这一步。 */
     applyDetail(d) {
       this.g = d;
+      /* 「已保存 HH:MM」恢复成**服务端的保存点**（2026-12-02）。这一行是「断点续改」
+         的锚点：老师关掉浏览器再打开，顶栏要能说出「上次存到几点」，否则他没法判断
+         页面上的东西是不是自己刚才那份。没有保存点的老记录就空着（写「已保存」更假）。 */
+      if (d && d.progress_at) this.noteSaved(d.progress_at);
       // 条件以**服务端**为准：库里那个才是开批时真正生效的口径。
       this.basisModes = (d.basis_modes || []).slice();
       if (this.basisModes.length > 1 && this.basisRolePick !== 'rubric') this.basisRolePick = 'answer';

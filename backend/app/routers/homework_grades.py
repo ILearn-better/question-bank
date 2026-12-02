@@ -32,6 +32,7 @@ from ..schemas import (
     GradePageSkipsIn,
     GradeRegionsCopy,
     GradeRegionsPut,
+    GradeSaveIn,
     GradeSetupPatch,
     GradeToBankIn,
 )
@@ -161,6 +162,26 @@ def confirm_grade(gid: int, payload: GradeConfirmIn | None = None, db: Session =
     except store.GradeError as e:
         raise _fail(e) from e
     return store.detail(db, grade)
+
+
+@router.post("/homework-grades/{gid}/save")
+def save_progress(gid: int, payload: GradeSaveIn | None = None,
+                  db: Session = Depends(get_db)):
+    """登记一次「保存进度」（手动保存 / 每半小时自动保存），返回「干到哪一步了」。
+
+    用户 2026-12-02：「批改文档要支持手动保存和自动保存两种……之后重新打开这个
+    半成品，要能接着上次的进度继续批改。」
+
+    ⚠️ **它不改任何批改内容**。判定、笔迹、框在点下去那一刻就已经落库了；这个接口
+       只做两件事：打一个 `progress_at` 时间戳、把进度摘要算出来回给老师。
+       所以「保存了什么」这个问题的真答案是——**保存的是「我存到几点」这件事**，
+       正文一直就在库里（见 `grade_store.mark_progress` 的说明）。
+    ⚠️ body 可以整个不传：一条「存一下」的请求不该因为没带 `{}` 被 422 顶回来。
+    """
+    try:
+        return store.mark_progress(db, gid, auto=bool(payload and payload.auto))
+    except store.GradeError as e:
+        raise _fail(e) from e
 
 
 @router.get("/homework-grades/{gid}/page/{pno}")

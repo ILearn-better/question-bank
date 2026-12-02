@@ -885,6 +885,17 @@ class GradeConfirmIn(BaseModel):
     note: str = ""
 
 
+class GradeSaveIn(BaseModel):
+    """登记一次「保存进度」（手动保存 / 每半小时自动保存）。
+
+    `auto` 只用来区分**要不要打扰老师**：自动保存失败不弹错、不重复提示。
+    它不影响存下来的东西 —— 两条路走的是同一个函数（`grade_store.mark_progress`），
+    刻意不给自动保存开小灶：那会变成「自动存的和手动存的不是一回事」。
+    """
+
+    auto: bool = False
+
+
 # ============================================================ 批改文件留存
 class ArchiveGenerateIn(BaseModel):
     """把一份批改**导出成带笔迹的 PDF** 并归档到学生资料。

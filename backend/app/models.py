@@ -1233,6 +1233,11 @@ class HomeworkGrade(Base):
     created_at: Mapped[str] = mapped_column(Text, default=_now, server_default=NOW)
     finished_at: Mapped[str | None] = mapped_column(Text)
     reviewed_at: Mapped[str | None] = mapped_column(Text)     # 老师点「确认」的时间
+    # 最后一次「保存进度」的时刻（0042，手动保存 / 每半小时自动保存）。
+    # ⚠️ 它**不是**真源，是给人看的一个时间戳：判定、笔迹、框都是即时落库的，
+    #    「继续批改」打开时恢复的就是服务端当前这一份。老师要知道的是
+    #    「我上次到底存到几点」—— 存档列表里就显示这一行。
+    progress_at: Mapped[str | None] = mapped_column(Text)
 
     # 「界面上显示的是哪一代逐题结果」（0038）。`detail()` 只返回这一代的题行。
     # 为什么需要两个世代并存：重批**不能**先把旧题删掉再起 AI —— 一页没批成就等于把

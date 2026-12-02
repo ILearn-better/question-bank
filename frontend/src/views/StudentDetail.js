@@ -59,6 +59,9 @@ export default {
     // 改作业：批改完成后归档下来的副本（一份批改 = 一份带笔迹的 PDF）。
     // 列表只拿摘要，**点开某条才取详情** —— 一条记录可能挂着 20MB 的 PDF。
     const archives = ref([]);
+    /** 还没批完的批改（没有文件，只有进度）。与 archives 混在同一个列表里显示，
+     *  但**分开取、分开存** —— 两者能不能预览/下载/删的规则完全不同。 */
+    const unfinished = ref([]);
     const archiveOpen = ref(null);     // 正在预览的那条（详情对象）
     const archiveBusy = ref('');       // 'open' / 'remove'，按钮置灰用
 
@@ -104,8 +107,14 @@ export default {
       try {
         const r = await archiveApi.list(id);
         archives.value = r.items || [];
+        // 还没批完的批改（2026-12-02）。它们**不在 items 里**：那一列的每一行都以
+        // 「磁盘上有那份文件」为前提（查看/下载/删记录连文件一起删都靠它），
+        // 而半成品没有文件。老师要的是同一个列表里两种状态分得清，所以在界面上合并，
+        // 不往后端塞一条空 rel_path 的假存档。
+        unfinished.value = (r.unfinished || []).filter((g) => g.lesson_id);
       } catch (e) {
         archives.value = [];
+        unfinished.value = [];
       }
     }
 
@@ -270,6 +279,59 @@ export default {
 
     /* 没挂到具体课时的存档（课记录被删 → lesson_id 变成 NULL）。正常为 0 条。 */
     const orphanArchives = computed(() => archives.value.filter((a) => !a.lesson_id));
+
+    /* ---------------- 未批完的批改（「继续批改」的那些） ----------------
+     *
+     * 用户 2026-12-02：「批改文档要支持手动保存和自动保存……存下来的文档可能是没批改完的
+     * 半成品，这是允许的……半成品就存在作业存档里，作为正式作业，所以在作业存档处直接加
+     * 「继续批改」入口，而不是另设草稿区。」
+     *
+     * 所以「半成品」和「已存档的 PDF」在**同一个列表**里，只靠状态标识区分：
+     *   · 未完成（reviewing）—— AI 批完了，老师还没核对完 / 没确认
+     *   · 批改中（running）  —— 正在跑
+     *   · 有页没批出来（partial）
+     *   · 画到一半（queued） —— 线/框/笔迹画了，但还没开批
+     * 「建档了但一次都没打开」的空壳不算（判据在后端 `grade_store.is_unfinished`，
+     * 前端不再抄一份 —— 抄了迟早两边不一致）。
+     */
+    const unfinishedByLesson = computed(() => {
+      const m = {};
+      for (const g of unfinished.value) {
+        (m[g.lesson_id] || (m[g.lesson_id] = [])).push(g);
+      }
+      return m;
+    });
+    /** 某节课这一格里有几条东西要显示（存档文件 + 未完成的批改）。 */
+    function archiveCount(lid) {
+      return ((archivesByLesson.value[lid] || []).length
+        + (unfinishedByLesson.value[lid] || []).length);
+    }
+
+    const RESUME_TAG = { running: 'blue', reviewing: 'orange', partial: 'red', queued: '' };
+    const RESUME_LABEL = {
+      running: '批改中',
+      reviewing: '未完成',
+      partial: '有页没批出来',
+      queued: '画到一半',
+    };
+
+    /** ★ 「继续批改」跳到**新版工作台**（workbench.html，老师实际在用的那版）。
+     *
+     *  ⚠️ 参数口径必须与 workbench 自己解析的一致：`gid`（打开哪一份）+ `from=student`
+     *     + `sid`（返回时回哪个学生）。少一个 `sid`，从那儿点「返回」就会被丢回学生列表，
+     *     还得再翻回这个学生 —— 跳转省下的时间全还回去（backTarget.js 里同一个道理）。
+     *  ⚠️ 用 <a href> 而不是 router-link：workbench 是独立零构建页，不在 SPA 路由里。 */
+    function resumeHref(g) {
+      return '/workbench.html?gid=' + g.id + '&from=student&sid=' + id;
+    }
+
+    /** 「上次保存 11-30 20:30」。没登记过保存点的（老记录）就说「有进度」，
+     *  不拿 created_at 假装成保存时间 —— 那会让人以为自己在那个点存过东西。 */
+    function savedLabel(g) {
+      const raw = String(g.progress_at || '');
+      if (raw.length >= 16) return '上次保存 ' + raw.slice(5, 16).replace('T', ' ');
+      return '还没存过保存点';
+    }
 
     /* 判定分布：只在详情里出现（列表不查 items，那是几十行 × 一堆字段）。 */
     const verdictRows = [
@@ -437,6 +499,9 @@ export default {
       // 改作业：批改存档（挂在上课记录每节课下面）
       archives, archiveOpen, archiveBusy, archiveIsImg, verdictRows,
       archivesByLesson, orphanArchives,
+      // 未批完的批改：与存档同一个列表，靠状态标识区分（「继续批改」入口）
+      unfinished, unfinishedByLesson, archiveCount,
+      RESUME_TAG, RESUME_LABEL, resumeHref, savedLabel,
       openArchive, closeArchive, removeArchive,
       archiveRawUrl: archiveApi.rawUrl,
       filledSections, analysisPreview, analysisStats,
@@ -768,14 +833,35 @@ export default {
             </div>
             <div v-else class="small muted" style="margin-top:6px">这次作业还没记</div>
 
-            <!-- 作业存档：这节课的卷子批完归档下来的副本，**挂在这节课下面**。
+            <!-- 作业存档：这一格里有两种东西，**同一个列表**，靠左边的标识区分 ——
+                   ① 「未完成」的批改：AI 判完还没核对完 / 正在跑 / 画到一半。
+                      右边是「继续批改 →」，点进去接着上次的进度改（2026-12-02 用户要求：
+                      半成品就存在作业存档里，作为正式作业，不另设草稿区）。
+                   ② 「批改存档」：批完导出的带笔迹 PDF，能看能下载。
                  与上面「作业」并列、各自独立 —— 只记了交没交还没批、或者批完存档了
                  但忘了记交没交，两种都常见，谁也不能当谁的前提。
-                 ⚠️ 只列 lesson_id 命中这节课的（computed archivesByLesson）；
-                    没挂课的（删过课、或历史上手传的）在「上课记录」顶部单独提示一行。 -->
-            <div v-if="(archivesByLesson[item.lesson.id] || []).length" style="margin-top:8px">
+                 ⚠️ 只列 lesson_id 命中这节课的（archivesByLesson / unfinishedByLesson）；
+                    没挂课的存档在「上课记录」顶部单独提示一行。 -->
+            <div v-if="archiveCount(item.lesson.id)" style="margin-top:8px">
               <div class="small muted" style="margin-bottom:4px">
-                作业存档（{{ archivesByLesson[item.lesson.id].length }}）
+                作业存档（{{ archiveCount(item.lesson.id) }}）
+              </div>
+              <!-- 未批完的排在前面：那是老师接下来要动的东西 -->
+              <div v-for="g in (unfinishedByLesson[item.lesson.id] || [])" :key="'g' + g.id"
+                   class="archive-line">
+                <span class="tag" :class="RESUME_TAG[g.status] || ''" style="flex:none">
+                  {{ RESUME_LABEL[g.status] || '未完成' }}
+                </span>
+                <span class="small">
+                  批改 #{{ g.id }}<template v-if="g.items"> · {{ g.items }} 题</template>
+                  <template v-if="g.reviewed"> · 已核对 {{ g.reviewed }}</template>
+                  <template v-else-if="g.items"> · 还没核对</template>
+                  <template v-if="g.marks"> · 批注 {{ g.marks }}</template>
+                </span>
+                <span class="small muted">· {{ savedLabel(g) }}</span>
+                <div class="spacer"></div>
+                <a class="btn sm" :href="resumeHref(g)"
+                   title="接着上次的进度继续批改（判定、笔迹、框都还在）">继续批改 →</a>
               </div>
               <div v-for="a in archivesByLesson[item.lesson.id]" :key="a.id" class="archive-line">
                 <span class="tag green" style="flex:none">批改存档</span>
