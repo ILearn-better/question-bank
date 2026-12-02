@@ -49,6 +49,14 @@ const POLL_MS = 2000;
  *  queued 必须留在里面：刚点「开始批改」的那一瞬间，服务端还没来得及把状态写成 running。 */
 const RUNNING = ['queued', 'running'];
 
+/** ★ 自动保存间隔：**每半小时**（用户 2026-12-02 定，与 workbench.html 同一个值）。
+ *
+ *  这个页面每画一笔就 POST，判定改一下也立刻 PATCH —— 所以定时器不是「定时写内容」，
+ *  而是「把这半小时里还没送上去的笔迹补发掉，并给服务端打一个保存点」：
+ *  学生页「作业存档 → 继续批改」那一行显示的就是这个保存点。
+ *  ⚠️ 只在「这半小时里真的动过页面」时才存（看 `lastAct`），开着页面过夜不该写。 */
+const AUTO_SAVE_MS = 30 * 60 * 1000;
+
 const G_STATUS_LABEL = {
   queued: '未开始',
   running: '批改中',
@@ -1151,6 +1159,9 @@ export default {
       try {
         detail.value = await gradeApi.get(gid);
         loadError.value = '';
+        /* 「已保存 HH:MM」跟服务端走（断点续改的锚点）：关掉浏览器再进来，
+           顶栏要能说出上次存到几点。服务端没有保存点（老记录）就空着 —— 写「已保存」更假。 */
+        savedAt.value = fmtSaved(detail.value.progress_at);
         // 页数可能比当前页少（重批换了文件、或上一次记的页码越界）
         if (pageNo.value > pageCount.value) pageNo.value = pageCount.value;
         if (pageNo.value < 1) pageNo.value = 1;
@@ -1682,6 +1693,88 @@ export default {
       await eraseMarks(mine.map((m) => m.id));
     }
 
+    /* ---------------- 保存（手动 / 每半小时自动） ----------------
+     *
+     * 用户 2026-12-02：「批改文档要支持手动保存和自动保存两种；存下来的文档可能是
+     * 没批改完的半成品，这是允许的；之后重新打开这个半成品，要能接着上次的进度继续批改。
+     * 自动保存每半小时一次。」
+     *
+     * 这一页的「保存」**不是把内容写进去**（判定/笔迹/框都是点下去就落库的），而是：
+     *   ① 把本机草稿队列里还没送出去的笔迹补发掉（断网/请求被取消时才会积下来）；
+     *   ② 给服务端打一个保存点（`POST /{gid}/save`）—— 学生页「作业存档 → 继续批改」
+     *      那一行显示的就是它，老师才敢相信点进去的是刚才那一份。
+     *
+     * ⚠️ 自动保存与手动保存走**同一个函数**，只有「要不要弹提示」不同。开小灶的后果是
+     *    「自动存的和手动存的不是一回事」，而这种问题半年后才有人发现。 */
+    const savedAt = ref('');
+    let autoTimer = 0;
+    let lastAct = Date.now();
+    let autoFailWarned = false;
+
+    /** 服务端的保存点 → 顶栏那一行。跨天要带日期：第二天打开写「已保存 20:30」
+     *  会让人以为就是刚才，实际那是昨晚那一份。 */
+    function fmtSaved(iso) {
+      const raw = String(iso || '');
+      if (raw.length < 16) return '';
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return '';
+      const p2 = (n) => String(n).padStart(2, '0');
+      const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      return d.toDateString() === new Date().toDateString()
+        ? `${hm}:${p2(d.getSeconds())}`
+        : `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${hm}`;
+    }
+
+    /** 登记保存点。失败**不抛** —— 笔迹/判定早就进库了，为这个打断一次保存不值当。 */
+    async function noteProgress(auto) {
+      try {
+        return await gradeApi.saveProgress(gid, auto);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function saveProgress(auto = false) {
+      if (!detail.value || busy.value === 'save') return;
+      busy.value = 'save';
+      try {
+        if (pendingUnsent.value) await flushPending(false);
+        const left = localDraft.marks().length;
+        if (left) throw new Error(`还有 ${left} 笔没传上去`);
+        const r = await noteProgress(auto);
+        if (r && r.saved_at) savedAt.value = fmtSaved(r.saved_at);
+        else savedAt.value = fmtSaved(new Date().toISOString());
+        autoFailWarned = false;
+        if (!auto) ok(`已保存 ${savedAt.value}`);
+      } catch (e) {
+        const msg = `保存失败：${e.message} —— 批改内容还在本机，没丢；稍后再点一次「保存」`;
+        if (!auto) fail(msg);
+        else if (!autoFailWarned) {
+          autoFailWarned = true;     // 断网一下午不该每半小时弹一次
+          warn(`自动保存没成功 —— ${msg}`);
+        }
+      } finally {
+        busy.value = '';
+      }
+    }
+
+    /** 每半小时一次。**只在「这半小时里真的动过页面」时才存** —— 开着页面过夜不该写，
+     *  否则第二天顶栏写着「已保存 03:30」而老师那会儿在睡觉。 */
+    async function autoSave() {
+      if (!detail.value) return;
+      if (Date.now() - lastAct > AUTO_SAVE_MS) return;
+      if (detail.value.status === 'done' || detail.value.status === 'failed') return;
+      if (!pendingUnsent.value) {
+        // 没有待补发的 —— 内容早就在库里，但保存点还要登记：学生页那一行靠它。
+        const r = await noteProgress(true);
+        if (r && r.saved_at) savedAt.value = fmtSaved(r.saved_at);
+        return;
+      }
+      await saveProgress(true);
+    }
+    const touchAct = () => { lastAct = Date.now(); };
+
+
     /** 导出带批改痕迹的副本。原件不动 —— 后端画在别的文件上。
      *
      *  ⚠️ 导出读的是**服务端**的标注，本机队列里的还没传上去的那些画不进去。
@@ -1933,12 +2026,18 @@ export default {
       // 导航高亮：宽屏滚 .grade-left，窄屏滚 window，两条都要听。
       if (leftCol.value) leftCol.value.addEventListener('scroll', scheduleNavSpy);
       window.addEventListener('scroll', scheduleNavSpy);
+      /* ★ 每半小时自动保存（2026-12-02）。活动监听只为了回答一个问题：
+         「这半小时里老师碰过这个页面吗」—— 碰过才存。 */
+      ['pointerdown', 'keydown', 'paste'].forEach((ev) => window.addEventListener(ev, touchAct, true));
+      autoTimer = setInterval(() => { autoSave(); }, AUTO_SAVE_MS);
       await load();
       startPolling();
     });
     onBeforeUnmount(() => {
       // 页面被路由切走时把草稿冲掉 —— 防抖窗口里那两百毫秒不能成为"丢一笔"的口子
       localDraft.flush();
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = 0; }   // 切走就该停，别往旧 gid 写
+      ['pointerdown', 'keydown', 'paste'].forEach((ev) => window.removeEventListener(ev, touchAct, true));
       window.removeEventListener('paste', onPaste);
       if (leftCol.value) leftCol.value.removeEventListener('scroll', scheduleNavSpy);
       window.removeEventListener('scroll', scheduleNavSpy);
@@ -1952,7 +2051,7 @@ export default {
 
     return {
       detail, loading, loadError, busy, pageNo, pageBroken, selectedItemId, polling,
-      workbenchHref, entrySource,
+      workbenchHref, entrySource, savedAt, saveProgress,
       editId, draft, bankOpenId, bankQuestionId, bankTags,
       items, marks, pageMarks, pageCount, pageUrl, running, statusLabel, statusTag,
       runLabel, tallyText, VERDICTS,
@@ -2021,7 +2120,19 @@ export default {
             失败 {{ detail.failed }} 页
           </span>
           <span v-if="polling" class="small muted">· 自动刷新中</span>
+          <!-- 上次保存到几点（2026-12-02）。断点续改的锚点：老师关掉浏览器再进来，
+               要能看出页面上的东西是他刚才那份。每半小时会自动存一次。 -->
+          <span v-if="savedAt" class="small muted" :title="'每半小时会自动保存一次；关掉页面也能从学生页「继续批改」接着改'">
+            · 已保存 {{ savedAt }}
+          </span>
           <div class="spacer"></div>
+          <!-- 手动保存：补发本机还没传上去的笔迹 + 给服务端打一个保存点。
+               没批完也照样存（用户 2026-12-02：半成品是允许的）。 -->
+          <button class="btn sm" :disabled="busy === 'save' || !detail.total"
+                  :title="detail.total ? '把还没传上去的批注补发掉，并记下「存到几点」' : '页图还没渲染，先点开始批改'"
+                  @click="saveProgress(false)">
+            {{ busy === 'save' ? '保存中…' : '保存' }}
+          </button>
           <button class="btn sm" :disabled="running || busy === 'run'" @click="run">{{ runLabel }}</button>
           <!-- 终止：只在跑批时出现。一份 6 页的作业十几分钟，切错分割想重来时
                没有「停」就只能刷新页面 —— 而刷新之后线程还在跑。 -->

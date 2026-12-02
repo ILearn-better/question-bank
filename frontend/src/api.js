@@ -388,6 +388,12 @@ export const gradeApi = {
   /** 整份确认（此后才进统计口径）。note 可以留空。 */
   confirm: (gid, note) => api.post(`/api/homework-grades/${gid}/confirm`, { note }),
 
+  /** ★ 登记「保存进度」（2026-12-02）：手动保存与每半小时的自动保存都调它。
+   *  它**不改批改内容**（判定/笔迹/框是点下去就落库的），只打一个保存点时间戳 ——
+   *  学生页「作业存档 → 继续批改」那一行显示的就是这个时间。
+   *  `auto` 只决定服务端日志里算不算自动保存，存下来的东西完全一样。 */
+  saveProgress: (gid, auto) => api.post(`/api/homework-grades/${gid}/save`, { auto: !!auto }),
+
   /** 页图 PNG，直接当 img.src 用。 */
   pageUrl: (gid, pno) => `/api/homework-grades/${gid}/page/${pno}`,
   /** 导出**带批改痕迹的副本**：fmt=pdf 整份多页、fmt=png 单页。原件不动。 */

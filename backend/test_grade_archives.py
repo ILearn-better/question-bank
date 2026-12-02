@@ -672,10 +672,17 @@ def t_frontend() -> None:
           tl != -1 and ax != -1 and ax > tl, f"timeline@{tl} archive@{ax}")
     check("★★ 没挂课的存档有兜底入口（删过课的卷子不会在页面上凭空消失）",
           "orphanArchives" in sd and "未挂到具体课时的存档" in sd, "没找到孤儿行")
-    # 孤儿行与课下行是同一套 .archive-line，页面上一共只有这两处（2 次）——
-    # 多出来就说明又有人加了一份平铺列表。
-    check("★★ 存档只出现两处：课下行 + 孤儿行（没有第三份列表）",
-          sd.count('class="archive-line"') == 2, f"{sd.count('class=\"archive-line\"')} 处")
+    # 孤儿行与课下行是同一套 .archive-line。2026-12-02 起这一块里还多了**第三种行**：
+    # 「未完成 · 继续批改」那条 —— 它没有文件、不是存档，但用户要求就放在同一个列表里
+    # （「半成品就存在作业存档里……在作业存档处直接加『继续批改』入口」），所以复用同一个
+    # 样式。判据因此从「字符串出现几次」改成「按 v-for 的来源数」：多一份平铺列表
+    # 就会多出第四处，那才是这条要挡的东西。
+    check("★★ 作业存档只有一个列表：课下行 + 孤儿行 + 未完成行（没有第四份平铺列表）",
+          sd.count('class="archive-line"') == 3
+          and sd.count('v-for="a in archivesByLesson[item.lesson.id]"') == 1
+          and sd.count('v-for="g in (unfinishedByLesson[item.lesson.id] || [])"') == 1
+          and sd.count('v-for="a in orphanArchives"') == 1,
+          "archive-line %d 处" % sd.count('class="archive-line"'))
     check("★ 课下行有独立样式（.archive-line，虚线分隔不撑散时间轴）",
           'class="archive-line"' in sd and
           ".archive-line" in (FE / "app.css").read_text(encoding="utf-8"), "没找到")

@@ -37,6 +37,7 @@ from ..db import get_db
 from ..models import HomeworkGrade
 from ..schemas import ArchiveGenerateIn
 from ..services import archive_store as store
+from ..services import grade_store
 
 router = APIRouter(prefix="/api", tags=["grade-archives"])
 
@@ -112,11 +113,26 @@ async def upload_archive(
 @router.get("/students/{sid}/grade-archives")
 def list_archives(sid: int, limit: int = Query(200, ge=1, le=1000),
                   db: Session = Depends(get_db)):
-    """这个学生的批改存档（新的在前）。学生资料页的「改作业」就吃这一份。"""
+    """这个学生的批改存档（新的在前）。学生资料页的「改作业」就吃这一份。
+
+    两个键，**故意不合成一个数组**：
+
+      · `items`      —— 已经存档的**文件**（一份批改导出的 PDF，或老师手传的卷子）
+      · `unfinished` —— **还没批完的批改**（2026-12-02 加）。它们没有文件，
+                        但老师要求在「作业存档」这一块直接看到并能「继续批改」，
+                        不另设草稿区（用户原话）。
+
+    为什么不塞进 `items`：存档记录的每一行都以「磁盘上有那份文件」为前提
+    （下载 / 预览 / 删记录连文件一起删都靠它）。半成品没有文件，硬塞一条空
+    `rel_path` 会让那三条路各加一个特例，而特例迟早漏一个。前端把两个数组
+    按课时合到同一个列表里显示 —— 老师看到的就是一个列表，两种状态。
+    """
     try:
-        return store.list_for_student(db, sid, limit)
+        out = store.list_for_student(db, sid, limit)
     except store.ArchiveError as e:
         raise _fail(e) from e
+    out["unfinished"] = grade_store.unfinished_of_student(db, sid, limit)
+    return out
 
 
 @router.get("/grade-archives/{aid}")
