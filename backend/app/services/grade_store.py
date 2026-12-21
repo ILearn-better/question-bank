@@ -22,19 +22,22 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from .. import config, taxonomy
 from ..adapters import pdf as pdf_adapter
 from ..db import SessionLocal
 from ..models import (
+    GradeArchive,
+    Homework,
     HomeworkGrade,
     HomeworkGradeFile,
     HomeworkGradeItem,
@@ -242,6 +245,8 @@ def brief(grade: HomeworkGrade) -> dict:
         "id": grade.id,
         "student_id": grade.student_id,
         "lesson_id": grade.lesson_id,
+        # 这份批改对应哪一次「本次作业」（0043 起一份作业一次批改；老记录可为空）
+        "homework_id": grade.homework_id,
         "status": grade.status,
         "answer_mode": grade.answer_mode,
         "basis_modes": _modes_list(grade),
@@ -473,6 +478,21 @@ def create_grade(db: Session, payload: GradeIn) -> HomeworkGrade:
     if not sub_ids:
         raise GradeError(422, "还没选要批的作业文件")
     sub_files = [_lesson_file(db, fid, lesson.id, "提交件") for fid in sub_ids]
+
+    # ★ 这份批改对应哪一次「本次作业」（0043 分批交作业）：
+    #   ① 显式传了 homework_id → 校验它属于这一课的同一个学生；
+    #   ② 没传但提交件都归属同一次作业 → 自动认那一次（老入口/新建批改页选照片时省一步）；
+    #   ③ 都不满足 → 留空（「先批了、再补记交没交」的老口径仍然成立）。
+    hw_id = payload.homework_id
+    if hw_id is not None:
+        hw = db.get(Homework, int(hw_id))
+        if hw is None:
+            raise GradeError(404, "这次作业记录不存在")
+        if hw.lesson_id != lesson.id or hw.student_id != lesson.student_id:
+            raise GradeError(422, "这次作业不是这节课的")
+    else:
+        owners = {int(lf.homework_id) for lf in sub_files if lf.homework_id}
+        hw_id = owners.pop() if len(owners) == 1 else None
     ans_files = [_lesson_file(db, fid, lesson.id, "答案文件")
                  for fid in dict.fromkeys(int(x) for x in payload.answer_file_ids)]
 
@@ -505,6 +525,7 @@ def create_grade(db: Session, payload: GradeIn) -> HomeworkGrade:
         owner_id=config.OWNER_ID,
         student_id=lesson.student_id,
         lesson_id=lesson.id,
+        homework_id=hw_id,
         curriculum_id=payload.curriculum_id,
         status="queued",                    # 建了就等着，跑不跑由 /run 决定
         answer_mode=grade_basis.encode_modes(modes),   # ai / key / rubric / key+rubric
@@ -2786,6 +2807,7 @@ def unfinished_of_student(db: Session, sid: int, limit: int = 50) -> list[dict]:
             "id": g.id,
             "student_id": g.student_id,
             "lesson_id": g.lesson_id,
+            "homework_id": g.homework_id,
             "lesson_start_at": start_at,
             "lesson_topic": topic,
             "status": g.status,
@@ -2801,6 +2823,51 @@ def unfinished_of_student(db: Session, sid: int, limit: int = 50) -> list[dict]:
             "finished_at": g.finished_at,
         })
     return out
+
+
+# ---------------------------------------------------------------- 删一份批改
+def delete_grade(db: Session, gid: int) -> dict:
+    """**独立删掉一份批改**（连同它的逐题结果 / 笔迹 / 框 / 本机缓存）。
+
+    用户 2026-12-02 点名：「继续批改也要能独立被删除」——不必先删作业记录，
+    也不必等它跑完。删除是硬删：子表一律显式清（不单靠 SQLite 的 FK 级联，
+    测试库/其他驱动的 pragma 不一定开着），磁盘上 `grades/<gid>/` 整个收走。
+
+    两条要留住的：
+      · `grade_archives`（已导出的 PDF 存档）**保留**，`grade_id` 置空 ——
+        那是另一份工作成果，删工作记录不该连坐留档文件（与 0031 的 SET NULL 同口径）。
+      · 正在跑的线程：先立终止旗，它随后写库时会发现记录没了而安静收场
+        （`_write_page_items` 失败被吞、`_finalize` 见 get None 直接返回）。
+
+    返回 `{"ok": True, "id": gid}`；不存在则 404（`get_grade` 抛 GradeError）。
+    """
+    grade = get_grade(db, gid)
+    gid = int(grade.id)
+    # 正在跑的先叫停（只是立旗，不等线程 —— 一次 AI 调用几十秒，删除不该等它）
+    request_cancel(gid)
+
+    # 本页插的图（kind=image）存在共享的 GRADE_MARKS_DIR，按文件名收走；
+    # 同一张图只属于这一条标注，不收会一直占着盘。
+    imgs = [m.image for m in db.scalars(
+        select(HomeworkGradeMark).where(HomeworkGradeMark.grade_id == gid,
+                                        HomeworkGradeMark.kind == "image")
+    ).all() if (m.image or "").startswith(MARK_IMAGE_PREFIX)]
+
+    db.execute(update(GradeArchive).where(GradeArchive.grade_id == gid).values(grade_id=None))
+    db.execute(delete(HomeworkGradeMark).where(HomeworkGradeMark.grade_id == gid))
+    db.execute(delete(HomeworkGradeRegion).where(HomeworkGradeRegion.grade_id == gid))
+    db.execute(delete(HomeworkGradeItem).where(HomeworkGradeItem.grade_id == gid))
+    db.execute(delete(HomeworkGradeFile).where(HomeworkGradeFile.grade_id == gid))
+    db.delete(grade)
+    db.commit()
+
+    shutil.rmtree(grade_dir(gid), ignore_errors=True)
+    for url in imgs:
+        try:
+            mark_image_path(url[len(MARK_IMAGE_PREFIX):]).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {"ok": True, "id": gid}
 
 
 # ---------------------------------------------------------------- 页图

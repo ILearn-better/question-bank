@@ -408,18 +408,22 @@ class HomeworkScoreIn(BaseModel):
 
 
 class HomeworkIn(BaseModel):
-    """作业记录（一节课一条）。
+    """一次「本次作业」记录（0043 起一节课可以有多条）。
 
     status   submitted（已交）/ late（迟交）/ missing（未交）
              「没布置 / 不用记」= 直接删掉这条记录，而不是存一个空状态。
     scores   与 FeedbackIn.ability_scores 同样的语义：**带了这个字段就整组替换**
              （传空列表 = 清除全部打分），不传才原样保留。
              未交（missing）时允许只记状态、不打分。
+    file_ids 这次作业带哪些作业原件（lesson_files.id，role='homework'）。
+             None = 不改归属；给了列表 = 把这些文件挂到这次作业上，其余原来挂在
+             这次作业上的解绑（文件本身不删 —— 删文件走 lesson-files 那个接口）。
     """
 
     status: str = "submitted"
     note: Optional[str] = None
     scores: List[HomeworkScoreIn] = Field(default_factory=list)
+    file_ids: Optional[List[int]] = None
 
 
 # ============================================================ 出卷样式
@@ -706,6 +710,9 @@ class GradeIn(BaseModel):
     lesson_id: int
     curriculum_id: Optional[int] = None
     file_ids: List[int] = Field(default_factory=list)
+    # 这份批改对应哪一次「本次作业」（0043）。可不传（先批再补记 / 老入口）；
+    # ★ 不传但提交件都归属同一次作业时，服务端会自动认到那一次上。
+    homework_id: Optional[int] = None
     basis_modes: List[Literal["key", "rubric"]] = Field(default_factory=list)
     answer_text: str = ""
     rubric_text: str = ""
