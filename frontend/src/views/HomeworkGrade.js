@@ -130,23 +130,16 @@ export default {
        卷面被挤得只剩一半；收起来后左栏独占整宽，再配全屏就能看清笔迹。
        偏好记在 localStorage，下次进来自动沿用 —— 每次重新点一遍太烦。 */
     const rightCollapsed = ref(localStorage.getItem('shike.hgRightCollapsed') === '1');
-    const fullscreen = ref(!!(typeof document !== 'undefined' && document.fullscreenElement));
+    /* 批改区全屏（2026-12-22 用户澄清）：是让「作业批改」这一块铺满窗口，
+       不是让整个浏览器进 F11 全屏 —— 不调 requestFullscreen，只切一个 class
+       （外层固定铺满视口、侧栏/页头让位，批改操作条与卷面照旧）。 */
+    const fullscreen = ref(false);
     function toggleRight() {
       rightCollapsed.value = !rightCollapsed.value;
       try { localStorage.setItem('shike.hgRightCollapsed', rightCollapsed.value ? '1' : '0'); } catch (e) {}
     }
-    async function toggleFullscreen() {
-      try {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-      } catch (e) {
-        warn('这个浏览器没让进全屏，可以用 F11');
-      }
-      fullscreen.value = !!(document.fullscreenElement && document.fullscreenElement === document.documentElement);
-    }
-    // Esc 退出全屏时按钮文案要跟着变回来（浏览器自己处理 Esc，不会走 toggleFullscreen）
-    function onFsChange() {
-      fullscreen.value = !!(document.fullscreenElement && document.fullscreenElement === document.documentElement);
+    function toggleFullscreen() {
+      fullscreen.value = !fullscreen.value;
     }
 
     /* 本页是被谁打开的 —— 决定「新版工作台」按钮把哪个来源继续往下传。
@@ -2053,7 +2046,6 @@ export default {
          「这半小时里老师碰过这个页面吗」—— 碰过才存。 */
       ['pointerdown', 'keydown', 'paste'].forEach((ev) => window.addEventListener(ev, touchAct, true));
       autoTimer = setInterval(() => { autoSave(); }, AUTO_SAVE_MS);
-      document.addEventListener('fullscreenchange', onFsChange);
       await load();
       startPolling();
     });
@@ -2065,7 +2057,6 @@ export default {
       window.removeEventListener('paste', onPaste);
       if (leftCol.value) leftCol.value.removeEventListener('scroll', scheduleNavSpy);
       window.removeEventListener('scroll', scheduleNavSpy);
-      document.removeEventListener('fullscreenchange', onFsChange);
       if (navRaf) { cancelAnimationFrame(navRaf); navRaf = 0; }
       if (keysOff) { keysOff(); keysOff = null; }   // 不摘掉的话切走之后还在抢 B/E 这些键
       stopPolling();
@@ -2117,7 +2108,7 @@ export default {
     };
   },
   template: `
-  <div>
+  <div :class="{ 'grade-focus': fullscreen }">
     <div class="page-head">
       <h1>作业批改</h1>
       <span class="sub" v-if="detail">课时 #{{ detail.lesson_id }}</span>
@@ -2154,7 +2145,7 @@ export default {
           </span>
           <div class="spacer"></div>
           <!-- 全屏 / 收右栏（2026-12-02）：卷面要能放大，右栏按需收起。 -->
-          <button class="btn sm ghost" :title="fullscreen ? '退出全屏（Esc）' : '整屏放大批改台'"
+          <button class="btn sm ghost" :title="fullscreen ? '退出批改区全屏' : '把批改区铺满窗口（浏览器不进入全屏）'"
                   @click="toggleFullscreen">
             {{ fullscreen ? '⤡ 退出全屏' : '⛶ 全屏' }}
           </button>

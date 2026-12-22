@@ -288,27 +288,33 @@ def main() -> int:
 
         # 新工作台
         for key in ("toggleFullscreen", "toggleRight", "rightCollapsed",
-                    "isFullscreen", "requestFullscreen", "fullscreenchange",
+                    "isFullscreen", "wb-grade-focus",
                     "localStorage.getItem('shike.wbRightCollapsed')",
                     "v-show=\"!rightCollapsed\""):
             truthy(f"新工作台有 {key}", key in wb)
         truthy("新工作台顶栏有「⛶ 全屏」「◨ 收起右栏」按钮",
                "⛶ 全屏" in wb and "◨ 收起右栏" in wb)
-        truthy("新工作台全屏时放开 1600 限宽",
-               "html:fullscreen .main" in wb and "max-width: none" in wb)
+        truthy("★★ 新工作台「全屏」是批改区铺满窗口（#app fixed 铺满），不是浏览器全屏",
+               "body.wb-grade-focus #app" in wb and "position: fixed; inset: 0" in wb
+               and "max-width: none" in wb and "wb-grade-focus" in wb)
+        truthy("★★ 新工作台不调 requestFullscreen（用户澄清：不是网页/浏览器全屏）",
+               ".requestFullscreen(" not in wb and "fullscreenchange" not in wb)
         # 旧工作台
-        for key in ("toggleFullscreen", "toggleRight", "rightCollapsed", "fullscreenchange",
-                    "localStorage.getItem('shike.hgRightCollapsed')",
-                    "document.documentElement.requestFullscreen()"):
+        for key in ("toggleFullscreen", "toggleRight", "rightCollapsed", "grade-focus",
+                    "localStorage.getItem('shike.hgRightCollapsed')"):
             truthy(f"旧工作台有 {key}", key in spa)
+        truthy("★★ 旧工作台「全屏」走 .grade-focus 铺满视口，不是浏览器全屏",
+               ":class=\"{ 'grade-focus': fullscreen }\"" in spa
+               and ".requestFullscreen(" not in spa and "exitFullscreen(" not in spa)
         truthy("旧工作台模板给 grade-wrap 挂 right-collapsed",
                "class=\"grade-wrap\" :class=\"{ 'right-collapsed': rightCollapsed }\"" in spa)
         truthy("旧工作台顶栏也有「⛶ 全屏」「◨ 收起右栏」按钮",
                "⛶ 全屏" in spa and "◨ 收起右栏" in spa)
         truthy("★ 收右栏时右栏 display:none（不然卡片还会占下一行）",
                ".grade-wrap.right-collapsed .grade-right { display: none; }" in css)
-        truthy("★ 旧工作台 html:fullscreen 也压小外侧留白",
-               "html:fullscreen .content" in css and "html:fullscreen .grade-wrap" in css)
+        truthy("★ 旧工作台全屏时批改区 fixed 铺满、盖掉侧栏和页头",
+               ".grade-focus { position: fixed; inset: 0" in css
+               and ".grade-focus .page-head { display: none; }" in css)
         truthy("★ 学生页「本次作业」行有 .hw-item 样式", ".hw-item" in css and 'class="hw-item"' in sd)
 
         # 卡顿修复

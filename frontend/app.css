@@ -744,14 +744,18 @@ table.tbl td.pending { color: var(--warning); font-weight: 600; }
 
 .grade-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 560px);
               gap: 14px; align-items: start; margin-top: 14px; }
-/* 收右栏 / 全屏（2026-12-02）：右栏逐题卡占 420~560px，笔记本上卷面被挤得只剩一半。
-   收起来后左栏独占整宽；全屏时把外侧留白也压小 —— 放大是为了看卷面细节，不是放大灰边。
+/* 收右栏 / 批改区全屏（2026-12-02，12-22 按用户澄清改口径）：
+   右栏逐题卡占 420~560px，笔记本上卷面被挤得只剩一半，收起来后左栏独占整宽。
    ⚠️ 收起时 `.grade-right` 用 display:none 而不是只改列宽：不然隐藏的卡片
-      还会占一行（grid 自动排到下一行），卷面下方多出一大片空白。 */
+      还会占一行（grid 自动排到下一行），卷面下方多出一大片空白。
+   ★ 全屏 = **批改区**铺满窗口（盖掉侧栏、页头），不是浏览器 F11 —— 全程不调
+     requestFullscreen，只切 .grade-focus 这个 class。 */
 .grade-wrap.right-collapsed { grid-template-columns: minmax(0, 1fr); }
 .grade-wrap.right-collapsed .grade-right { display: none; }
-html:fullscreen .content { padding: 10px 12px 24px; }
-html:fullscreen .grade-wrap { margin-top: 8px; }
+.grade-focus { position: fixed; inset: 0; z-index: 1500; overflow: auto; overscroll-behavior: contain;
+               background: var(--bg); padding: 8px 12px 24px; }
+.grade-focus .page-head { display: none; }
+.grade-focus .grade-wrap { margin-top: 8px; }
 /* 左栏跟着滚：一页图很高，逐题卡又长，不吸顶的话往下翻两屏就看不见卷面了。
    ⚠️ 高度只在左栏内部滚，**不要**给图片设 max-height —— 标注层是按容器等比铺的，
    给图片单独限高会让标注和卷面对不上。 */
