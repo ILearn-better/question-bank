@@ -296,9 +296,17 @@ export const abilityApi = {
 /** 学生作业：交没交 / 原件 / 老师按几个维度打分。
  *  维度是**另一套**（homework-dims），与课堂的 ability-dims 分开 —— 两边永远不混。 */
 export const homeworkApi = {
+  /** 这节课的所有「本次作业」（0043 起可多份，每份带自己的 files）。 */
   get: (lessonId) => api.get(`/api/lessons/${lessonId}/homework`),
+  /** 添加一次「本次作业」（POST，每点一次新的一份；不再覆盖上一次）。 */
+  add: (lessonId, body) => api.post(`/api/lessons/${lessonId}/homework`, body),
+  /** 改某一次作业（状态 / 打分 / 备注 / 它带哪些原件）。 */
+  patch: (hid, body) => api.patch(`/api/homework-items/${hid}`, body),
+  /** 老接口（改最近一次 / 没有就新建）—— 新界面用 add/patch，保留兼容。 */
   save: (lessonId, body) => api.put(`/api/lessons/${lessonId}/homework`, body),
-  /** 「这节没布置作业 / 不用记」= 整条撤掉（不是存一个空状态）。 */
+  /** 删某一次「本次作业」—— 它对应的批改 / 继续批改一起删。 */
+  removeItem: (hid) => api.del(`/api/homework-items/${hid}`),
+  /** 「这节没布置作业 / 不用记」= 整节课的作业记录都撤掉。 */
   remove: (lessonId) => api.del(`/api/lessons/${lessonId}/homework`),
   /** 作业雷达：最新一次 vs 上一次，外加交/迟交/未交的条数。 */
   radar: (studentId) => api.get(`/api/students/${studentId}/homework-radar`),
@@ -372,6 +380,8 @@ export const gradeApi = {
   /** 某节课的批改记录（只给进度，不带 items —— 详情要按 gid 单独取）。 */
   list: (lessonId) => api.get('/api/homework-grades', { lesson_id: lessonId }),
   get: (gid) => api.get(`/api/homework-grades/${gid}`),
+  /** ★ 独立删掉这份批改（「继续批改」不用先删作业记录就能删；已导出的存档 PDF 保留）。 */
+  remove: (gid) => api.del(`/api/homework-grades/${gid}`),
   /** 开批**之前**改判定依据（AI 自己解 / 老师给的答案 / 评分细则）。
    *  ⚠️ 已经批出结果的不能再改，只能「重新批改」—— 否则旧判定是按旧依据批的。 */
   patchSetup: (gid, body) => api.patch(`/api/homework-grades/${gid}`, body),

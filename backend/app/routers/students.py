@@ -242,10 +242,14 @@ def student_timeline(sid: int, limit: int = 100, db: Session = Depends(get_db)):
 
     # 作业：与反馈并列的一条线，**互不依赖**（可能只有作业没有反馈，反之亦然）。
     # 维度名走 homework_dims —— 与课堂那套是两份，别拿上面那张表。
-    hw_rows = {
-        h.lesson_id: h
-        for h in db.scalars(select(Homework).where(Homework.lesson_id.in_(lesson_ids))).all()
-    }
+    # 0043 起一节课可以有多份「本次作业」（学生分批交）：按 lesson_id 收成列表、按 id 升序。
+    hw_rows: dict[int, list[Homework]] = {}
+    all_hws: list[Homework] = []
+    for h in db.scalars(
+        select(Homework).where(Homework.lesson_id.in_(lesson_ids)).order_by(Homework.id)
+    ).all():
+        hw_rows.setdefault(h.lesson_id, []).append(h)
+        all_hws.append(h)
     hw_dim_names = {
         d.id: d.name
         for d in db.scalars(
@@ -253,16 +257,27 @@ def student_timeline(sid: int, limit: int = 100, db: Session = Depends(get_db)):
         ).all()
     }
     hw_scores: dict[int, list[dict]] = {}
-    if hw_rows:
+    if all_hws:
         for sc in db.scalars(
             select(HomeworkScore).where(
-                HomeworkScore.homework_id.in_([h.id for h in hw_rows.values()])
-            )
+                HomeworkScore.homework_id.in_([h.id for h in all_hws])
+            ).order_by(HomeworkScore.id)
         ).all():
             hw_scores.setdefault(sc.homework_id, []).append(
                 {"dim_id": sc.dim_id, "name": hw_dim_names.get(sc.dim_id, f"#{sc.dim_id}"),
                  "score": sc.score}
             )
+
+    def _hw_out(h: Homework) -> dict:
+        return {
+            "id": h.id,
+            "status": h.status,
+            "status_label": {
+                "submitted": "已交", "late": "迟交", "missing": "未交"
+            }.get(h.status, h.status),
+            "note": h.note or "",
+            "scores": hw_scores.get(h.id, []),
+        }
 
     out = []
     for ls in lessons:
@@ -301,17 +316,10 @@ def student_timeline(sid: int, limit: int = 100, db: Session = Depends(get_db)):
                     "created_at": fb.created_at,
                 },
                 "ability": scores_by_lesson.get(ls.id, []),
-                "homework": None
-                if hw_rows.get(ls.id) is None
-                else {
-                    "id": hw_rows[ls.id].id,
-                    "status": hw_rows[ls.id].status,
-                    "status_label": {
-                        "submitted": "已交", "late": "迟交", "missing": "未交"
-                    }.get(hw_rows[ls.id].status, hw_rows[ls.id].status),
-                    "note": hw_rows[ls.id].note or "",
-                    "scores": hw_scores.get(hw_rows[ls.id].id, []),
-                },
+                # 0043：一节课多份「本次作业」，按交的先后（id 升序）
+                "homeworks": [_hw_out(h) for h in hw_rows.get(ls.id, [])],
+                # 老键：最近一次（给旧缓存页面兜底；新前端读 homeworks）
+                "homework": _hw_out(hw_rows[ls.id][-1]) if hw_rows.get(ls.id) else None,
             }
         )
     return out

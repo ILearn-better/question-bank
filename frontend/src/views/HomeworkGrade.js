@@ -126,6 +126,22 @@ export default {
      *     判据只在这一处 —— 别处不许再用 status 自己猜「能不能改」。 */
     const readOnly = computed(() => String(route.query.view || '') === '1');
 
+    /* 旧工作台的「全屏 + 收右栏」（2026-12-02）。右栏逐题卡占 420~560px，笔记本上
+       卷面被挤得只剩一半；收起来后左栏独占整宽，再配全屏就能看清笔迹。
+       偏好记在 localStorage，下次进来自动沿用 —— 每次重新点一遍太烦。 */
+    const rightCollapsed = ref(localStorage.getItem('shike.hgRightCollapsed') === '1');
+    /* 批改区全屏（2026-12-22 用户澄清）：是让「作业批改」这一块铺满窗口，
+       不是让整个浏览器进 F11 全屏 —— 不调 requestFullscreen，只切一个 class
+       （外层固定铺满视口、侧栏/页头让位，批改操作条与卷面照旧）。 */
+    const fullscreen = ref(false);
+    function toggleRight() {
+      rightCollapsed.value = !rightCollapsed.value;
+      try { localStorage.setItem('shike.hgRightCollapsed', rightCollapsed.value ? '1' : '0'); } catch (e) {}
+    }
+    function toggleFullscreen() {
+      fullscreen.value = !fullscreen.value;
+    }
+
     /* 本页是被谁打开的 —— 决定「新版工作台」按钮把哪个来源继续往下传。
      * 学生信息 / 主控制台进来时会带 `?from=`；什么都没带的（直接打开 /grade/7、
      * 或从历史记录点进来）按 `workbench` 算，也就是「旧版批改台」这个入口。
@@ -2052,6 +2068,8 @@ export default {
     return {
       detail, loading, loadError, busy, pageNo, pageBroken, selectedItemId, polling,
       workbenchHref, entrySource, savedAt, saveProgress,
+      // 旧工作台：整页全屏 / 收右栏（2026-12-02）
+      rightCollapsed, fullscreen, toggleRight, toggleFullscreen,
       editId, draft, bankOpenId, bankQuestionId, bankTags,
       items, marks, pageMarks, pageCount, pageUrl, running, statusLabel, statusTag,
       runLabel, tallyText, VERDICTS,
@@ -2090,7 +2108,7 @@ export default {
     };
   },
   template: `
-  <div>
+  <div :class="{ 'grade-focus': fullscreen }">
     <div class="page-head">
       <h1>作业批改</h1>
       <span class="sub" v-if="detail">课时 #{{ detail.lesson_id }}</span>
@@ -2126,6 +2144,15 @@ export default {
             · 已保存 {{ savedAt }}
           </span>
           <div class="spacer"></div>
+          <!-- 全屏 / 收右栏（2026-12-02）：卷面要能放大，右栏按需收起。 -->
+          <button class="btn sm ghost" :title="fullscreen ? '退出批改区全屏' : '把批改区铺满窗口（浏览器不进入全屏）'"
+                  @click="toggleFullscreen">
+            {{ fullscreen ? '⤡ 退出全屏' : '⛶ 全屏' }}
+          </button>
+          <button class="btn sm ghost" :title="rightCollapsed ? '展开右侧逐题卡片栏' : '收起右侧逐题卡片栏，卷面更宽'"
+                  @click="toggleRight">
+            {{ rightCollapsed ? '◧ 展开右栏' : '◨ 收起右栏' }}
+          </button>
           <!-- 手动保存：补发本机还没传上去的笔迹 + 给服务端打一个保存点。
                没批完也照样存（用户 2026-12-02：半成品是允许的）。 -->
           <button class="btn sm" :disabled="busy === 'save' || !detail.total"
@@ -2250,7 +2277,7 @@ export default {
         </div>
       </div>
 
-      <div class="grade-wrap">
+      <div class="grade-wrap" :class="{ 'right-collapsed': rightCollapsed }">
         <!-- ==================== 左：页图 + 标注层 ==================== -->
         <div class="card grade-left" ref="leftCol">
           <!-- 工具栏吸顶（2026-10-27）：这三块原来和卷面一起装在 .grade-left 这个

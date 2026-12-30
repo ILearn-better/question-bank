@@ -293,6 +293,7 @@ def t_contract() -> None:
         ("/api/homework-grades", ("GET",)),
         ("/api/homework-grades/{gid}", ("GET",)),
         ("/api/homework-grades/{gid}", ("PATCH",)),      # 开批前改判定依据
+        ("/api/homework-grades/{gid}", ("DELETE",)),     # 0043：继续批改可独立删除
         ("/api/homework-grades/{gid}/run", ("POST",)),
         ("/api/homework-grades/{gid}/confirm", ("POST",)),
         ("/api/homework-grades/{gid}/marks", ("POST",)),

@@ -660,18 +660,20 @@ class LessonPrepItem(Base):
 
 
 class Homework(Base):
-    """一次作业的记录（一节课一条）。
+    """一次「本次作业」的记录 —— 一节课可以有多条（学生可能分批交，0043）。
 
     为什么独立于 feedbacks：老师完全可能只记「作业没交」而先不写反馈，也可能先收了
     作业照片、隔天再写反馈、再打分 —— 挂在反馈上会把两件事互相绑死。
-    粒度仍是一节一条（lesson_id 唯一）：跟反馈一致，老师的心智模型就是「这次课的作业」。
+    ⚠️ **不再是一节一条**（0043 去掉了 `uq_homeworks_lesson`）：同一节课可以分批交多份，
+       每份各自有状态/打分/原件/对应的批改。按时间顺序（id 升序）就是「第 N 次」。
 
     状态只有三种，而**「没布置 / 不用记」= 没有这一行**，不存一个空状态 ——
     省掉「空状态算不算分母」这种没人想得清的问题。
     missing（未交）也只记状态、**不打分**：用 0 分记会把平均值和雷达图一起带偏，
     看起来像退步，而事实可能只是那天没写。
 
-    作业原件不在这里：复用 lesson_files（role='homework'）那套上传/抽文字/归档/清理。
+    作业原件不在这里：复用 lesson_files（role='homework'），并通过
+    `lesson_files.homework_id` 归属到具体某一次作业（0043）。
     """
 
     __tablename__ = "homeworks"
@@ -690,7 +692,8 @@ class Homework(Base):
     updated_at: Mapped[str] = mapped_column(Text, default=_now, server_default=NOW)
 
     __table_args__ = (
-        UniqueConstraint("lesson_id", name="uq_homeworks_lesson"),
+        # 一节课可以有多份「本次作业」（0043）；按课查 + 按 id 排就是交的先后
+        Index("idx_homeworks_lesson", "lesson_id", "id"),
         Index("idx_homeworks_student", "student_id", "id"),
     )
 
@@ -750,6 +753,11 @@ class LessonFile(Base):
     # 作业那里只列 homework。否则老师会在反馈的文件列表里看到学生的作业照片，
     # 而 AI 润色也不该把作业当「参考资料」读进去（见 feedbacks 里取 materials 的地方）。
     role: Mapped[str] = mapped_column(String, nullable=False, default="material", server_default="material")
+    # 作业原件归属到哪一次「本次作业」（0043）。老数据与未归属的原件为 NULL。
+    # SET NULL：删某次作业时应用层会收走它的原件，兜底删到记录也不把文件行连坐掉。
+    homework_id: Mapped[int | None] = mapped_column(
+        ForeignKey("homeworks.id", ondelete="SET NULL")
+    )
     kind: Mapped[str] = mapped_column(String, default="", server_default="")
     size_bytes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     pages: Mapped[int | None] = mapped_column(Integer)

@@ -40,7 +40,7 @@
 //    被实际踩过：想加线却把刚画好的那条删了，非常难用。
 //    ⚠️ line 模式下**段（region rect）不接收指针事件**：段是整页宽的，
 //       收事件等于「页面任何地方都点不了新线」。段的删除走右栏面板。
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { UNIT, bboxOf, clampUnit as clamp, flatPoints, pagePoint, segDist, shiftGeo } from '../markGeom.js';
 import { renderLabelHtml } from '../gradeLabelMath.js';
@@ -397,7 +397,7 @@ export default {
     /* ---------------- 拖动移动（文本框 / √× / 框 / 圆圈 / 箭头） ---------------- */
     function startDrag(e, s) {
       if (!canMove(s)) return;                       // 画笔模式下是画，不是拖
-      if (e.pointerType === 'mouse' && e.button !== 0) return;   // 只认左键
+      if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;   // 只认左键
       e.preventDefault();                            // 别让浏览器顺手选中文字
       e.stopPropagation();                           // 也别掉进 svg 的画/擦逻辑
       dragState.value = {
@@ -415,6 +415,9 @@ export default {
     function dragTo(e) {
       const st = dragState.value;
       if (!st) return;
+      // pointerup 丢了（松在窗口外/被系统吞掉）：move 到按钮已经松开 → 当作松手收尾，
+      // 不然标注会一直粘在鼠标上、每次 move 都算偏移，越拖越卡。
+      if (e.pointerType === 'mouse' && e.buttons === 0) { endDrag(e); return; }
       const el = svgEl.value;
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -489,9 +492,33 @@ export default {
      * 库没到之前 `mathReady` 为 false，公式显示原文（带 $），到了之后这张牌自动翻过来。
      */
     const mathReady = ref(false);
+    /* 指针在窗口外松开 / 被系统收走时，绑在 svg 上的 pointerup 可能永远不来：
+       drawing / dragState / resizeState 就会一直卡住 —— 鼠标随便一动都在续画或拖着标注跑，
+       界面越用越卡，只有刷新（组件状态清空）才恢复。
+       所以 window 上再兜一层：pointerup 收尾、pointercancel / 失焦一律丢弃。
+       （事件先经目标元素冒泡上来，正常路径上这里看到的已经是清空后的状态，不会二次提交。） */
+    function onWinUp(e) {
+      if (drawing.value) onUp();
+      if (dragState.value) endDrag(e);
+      if (resizeState) endResize(e);
+    }
+    function onWinAbort() {
+      if (drawing.value) onCancel();
+      if (dragState.value) cancelDrag();
+      if (resizeState) cancelResize();
+    }
+
     onMounted(() => {
       // 失败就保持 false：公式退回原文，绝不让整个标注层因为库挂了而不显示
       ensureLibs().then(() => { mathReady.value = true; }).catch(() => {});
+      window.addEventListener('pointerup', onWinUp);
+      window.addEventListener('pointercancel', onWinAbort);
+      window.addEventListener('blur', onWinAbort);
+    });
+    onBeforeUnmount(() => {
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinAbort);
+      window.removeEventListener('blur', onWinAbort);
     });
 
     /** 文本框内容 → HTML。读 `mathReady` 是为了让它参与依赖收集（库到了要重画）。 */
@@ -518,7 +545,7 @@ export default {
 
     function startResize(e, s) {
       if (!canResize(s)) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       const g = numList(effGeo(s));        // 起点按**屏幕上**那份算，不然框会先跳一下
@@ -537,6 +564,8 @@ export default {
     function resizeTo(e) {
       const st = resizeState;
       if (!st) return;
+      // 同 dragTo：松手丢了就按当前点收尾，别一直跟着鼠标缩放。
+      if (e.pointerType === 'mouse' && e.buttons === 0) { endResize(e); return; }
       const pt = toPt(e);
       if (!pt) return;
       // 右下角不许越过左上角；最小 40x30 单位（约页宽 4%、页高 3%），再小就读不了了
@@ -677,6 +706,9 @@ export default {
 
     function onDown(e) {
       if (props.mode === 'view') return;
+      // 只认左键 / 触控 / 笔：右键会在松手前弹出系统菜单，把 pointerup 抢走，
+      // 留下一个「一直在画」的卡死状态。
+      if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
       const pt = toPt(e);
       if (!pt) return;
       e.preventDefault();
@@ -750,6 +782,9 @@ export default {
 
     function onMove(e) {
       if (!drawing.value) return;
+      // 自愈：鼠标已经没按着了还收到 move（上一次 pointerup 丢了）→ 这一笔/这个框当作被打断丢弃，
+      // 否则它就会跟着鼠标一路画 / 一直拖，看起来就是「卡住了，得刷新」。
+      if (e.buttons === 0) { onCancel(); return; }
 
       if (props.mode === 'ink') {
         // ① 取出被浏览器合并掉的中间点（老浏览器没这个 API 就退化成单点）

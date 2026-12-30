@@ -530,11 +530,22 @@
   .topbar {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
     background: #fff; padding: 12px 24px; box-shadow: 0 1px 4px rgba(0,0,0,.08);
-    position: sticky; top: 0; z-index: 10;
+    /* z-index 100：页面卷面上的标注层是 z-index 20，必须低于顶栏 ——
+       不然滚到顶栏位置的笔迹 / 文字框会画在顶栏上面、还挡住按钮（看起来就是「顶栏卡住点不动」）。 */
+    position: sticky; top: 0; z-index: 100;
   }
   .topbar h1 { font-size: 17px; margin: 0; color: #303133; }
   .topbar .sub { color: #909399; font-size: 12px; }
   .main { max-width: 1600px; margin: 16px auto; padding: 0 16px; }
+  /* 批改区全屏（2026-12-22）：不是浏览器 F11 —— 只把 #app（顶栏 + 卷面 + 右栏）
+     钉成 fixed 铺满视口，页面其它部分被盖住；限宽放开、边距收窄，放大看卷面细节。
+     ⚠️ 用 body 上的 class 而不是 :fullscreen 伪类 —— 全程不调 requestFullscreen。 */
+  body.wb-grade-focus { overflow: hidden; }
+  body.wb-grade-focus #app {
+    position: fixed; inset: 0; z-index: 2000; overflow: auto;
+    background: #f0f2f5; padding-bottom: 20px;
+  }
+  body.wb-grade-focus .main { max-width: none; margin: 8px 10px; padding: 0 4px; }
   .panel-title { font-size: 14px; font-weight: 600; color: #303133; margin: 0; }
   .hint { color: #909399; font-size: 12px; line-height: 1.8; }
   .back-link { font-size: 13px; color: #409eff; text-decoration: none; }
@@ -798,7 +809,6 @@
   <!-- ===================== 顶栏 ===================== -->
   <div class="topbar">
     <h1>批改工作台</h1>
-    <span class="sub">拾课 · 照批量录题那一套</span>
     <!-- ★ 「返回」只有一个，目标由**入口来源**决定（学生信息/旧版批改台 → 那个学生页；
          主控制台 → 今日工作台）。别再在这里写死任何一个地址：
          原来写死成 entry.html#/grade/<gid>，那是**录题平台**且不认 hash 路由，
@@ -808,6 +818,16 @@
     <a v-if="legacyGradeUrl" class="back-link" :href="legacyGradeUrl"
        title="旧版批改台的同一份（AI 判对错 + 逐题核对）">旧版批改台</a>
     <div style="flex:1"></div>
+    <!-- 全屏 / 收右栏：老师最常用批改台，卷面要能放大；右栏按需收起，
+         状态记在 localStorage，下次打开保持。 -->
+    <el-button size="small" plain @click="toggleFullscreen"
+               :title="isFullscreen ? '退出批改区全屏' : '把批改区铺满窗口（浏览器不进入全屏）'">
+      {{ isFullscreen ? '⤡ 退出全屏' : '⛶ 全屏' }}
+    </el-button>
+    <el-button size="small" plain @click="toggleRight"
+               :title="rightCollapsed ? '展开右侧栏' : '收起右侧栏（卷面更宽）'">
+      {{ rightCollapsed ? '◧ 展开右栏' : '◨ 收起右栏' }}
+    </el-button>
     <!-- ★ 页内新建。以前要「先去课时页点 AI 批改作业」，工作台自己打不开 ——
          老师的动线是「拿到照片就想批」，多跳一层就断在这儿了。 -->
     <el-button size="small" type="primary" plain @click="openNew">＋ 新建批改</el-button>
@@ -822,7 +842,7 @@
   <div class="main">
     <el-row :gutter="16">
       <!-- ===================== 左：卷面（多页竖排，滚动到哪载入哪） ===================== -->
-      <el-col :span="13">
+      <el-col :span="leftSpan">
         <el-card v-if="!g" shadow="never">
           <div class="empty-block">
             先在上方选择一份作业<br>
@@ -1019,7 +1039,7 @@
       </el-col>
 
       <!-- ===================== 右：题块 / 批改 ===================== -->
-      <el-col :span="11">
+      <el-col v-show="!rightCollapsed" :span="11">
         <el-card shadow="never" style="margin-bottom:16px">
           <template #header>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1659,6 +1679,15 @@ function restoreMath(html, store) {
 const app = createApp({
   data() {
     return {
+    /* 右侧栏收起 / 全屏：老师常用批改台，卷面要能放大。状态记 localStorage。 */
+    rightCollapsed: (() => {
+      try { return localStorage.getItem('shike.wbRightCollapsed') === '1'; } catch (e) { return false; }
+    })(),
+    /* 批改区全屏（2026-12-22 用户澄清）：是让**批改区铺满窗口**（隐藏网页自己的
+       页头/边距），不是让整个浏览器进 F11 那种全屏 —— 不调 requestFullscreen，
+       只给 <body> 挂 class，CSS 把 #app 钉成 fixed inset:0。 */
+    isFullscreen: false,
+
       grades: [], gid: null, g: null,
       /* 入口来源（URL 上的 from / sid），**只在打开页面时读一次**：
        * 之后地址栏会被 gid 改写（刷新 / 甩链接），但来源不该跟着变 ——
@@ -1888,6 +1917,8 @@ const app = createApp({
       const st = this.statusLabel(g.status);
       return '#' + g.id + ' · ' + st + (g.total ? ' · ' + g.total + ' 页' : '');
     },
+    /** 右栏收起时左栏占满整行（24），否则保持 13/11 分栏。 */
+    leftSpan() { return this.rightCollapsed ? 24 : 13; },
     draftBox() {
       const d = this.draft;
       if (!d) return [0, 0, 0, 0];
@@ -2006,6 +2037,7 @@ const app = createApp({
       window.addEventListener(ev, this._actOff, true));
   },
   beforeUnmount() {
+    document.body.classList.remove('wb-grade-focus');
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('paste', this.onBasisPaste);
     /* ⚠️ 定时器和那几个活动监听必须一起收：不清的话切到别的页面/别的批改，
@@ -2019,6 +2051,18 @@ const app = createApp({
     this.stopPoll(); this.teardownLazy(); this.teardownDraft();
   },
   methods: {
+    /* ============================ 布局：全屏 / 收右栏 ============================ */
+    toggleRight() {
+      this.rightCollapsed = !this.rightCollapsed;
+      try { localStorage.setItem('shike.wbRightCollapsed', this.rightCollapsed ? '1' : '0'); } catch (e) { /* 隐身模式 */ }
+    },
+    toggleFullscreen() {
+      /* 只放大「作业批改」这一块：给 body 挂 class → #app 固定铺满视口
+         （顶栏 + 卷面 + 右栏照旧都在，浏览器标签/地址栏不动）。
+         不调 requestFullscreen —— 用户明确说「不是整个网页全屏」。 */
+      this.isFullscreen = !this.isFullscreen;
+      document.body.classList.toggle('wb-grade-focus', this.isFullscreen);
+    },
     /* ============================ 基础 ============================ */
     async api(url, opt) {
       const res = await fetch(url, opt);

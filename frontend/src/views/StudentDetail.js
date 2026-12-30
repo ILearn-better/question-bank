@@ -368,14 +368,16 @@ export default {
       await load();
     }
 
-    /** 「交作业」：跟反馈并列的入口，同一节课、同一个位置。 */
-    function openHomework(item) {
+    /** 「添加本次作业」/「改这一次」：跟反馈并列的入口，同一节课、同一个位置。
+     *  hw 传了 = 改那一次（0043 一节课可多份，学生分批交）；不传 = 添加新的一份。 */
+    function openHomework(item, hw) {
       homeworkLesson.value = {
         id: item.lesson.id,
         student_id: id,
         student_name: stu.value.name,
         start_at: item.lesson.start_at,
         topic: item.lesson.topic,
+        homework: hw || null,
       };
     }
 
@@ -384,15 +386,44 @@ export default {
       await load();
     }
 
+    /** 删掉某一次作业 —— 它对应的批改 / 继续批改也一起删（用户 2026-12-02 要求）。 */
+    async function removeHomework(hw) {
+      const what = hw && hw.status_label ? '本次作业（' + hw.status_label + '）' : '本次作业';
+      if (!window.confirm('删掉' + what + '？\n它对应的批改 / 继续批改会一并删除，这里上传的原件也会删掉。')) return;
+      try {
+        await homeworkApi.removeItem(hw.id);
+        ok('这次作业已删掉');
+        await load();
+      } catch (e) {
+        fail(e.message);
+      }
+    }
+
+    /** 独立删掉一条「继续批改」—— 不牵连作业记录（0043 用户要求：继续批改也要能独立删）。 */
+    async function removeUnfinished(g) {
+      if (!g) return;
+      if (!window.confirm('删掉这份批改 #' + g.id + '？\n（它上面的判定、笔迹、框一起删，不可恢复；作业记录和已导出的存档不动）')) return;
+      try {
+        await gradeApi.remove(g.id);
+        ok('这份批改已删掉');
+        await loadArchives();
+      } catch (e) {
+        fail(e.message);
+      }
+    }
+
     /** 「保存并批改」：作业在弹窗里已经存好了，这里只负责建批改任务、跳到批改台。
      *  建任务失败就停在当前页报错 —— 不要把老师丢到一个空白的批改页。 */
-    async function onGrade({ lessonId, fileIds }) {
+    async function onGrade({ lessonId, homeworkId, fileIds }) {
       try {
-        const g = await gradeApi.create({
+        const body = {
           lesson_id: lessonId,
           file_ids: fileIds || [],
           answer_mode: 'ai',
-        });
+        };
+        // 这一次批改挂在哪一次「本次作业」上（删这次作业时会连带删这份批改）
+        if (homeworkId) body.homework_id = homeworkId;
+        const g = await gradeApi.create(body);
         homeworkLesson.value = null;
         /* 带上**入口来源**：批改台的「返回」据此决定回哪儿（唯一出处 src/backTarget.js）。
          * sid 显式带上 —— 「回哪个学生」在入口这一刻就知道，不该让批改台反查。 */
@@ -488,7 +519,7 @@ export default {
       stu, timeline, loading, feedbackLesson, pendingCount, abilityDims, hasAbility, fromSchedule,
       openFeedback, onSaved, load, hhmm, money, shortDate, STATUS_LABEL, STATUS_TAG,
       folder, openingFolder, openFolder, fmtBytes,
-      hwRadar, homeworkLesson, openHomework, onHomeworkSaved, HW_TAG, onGrade,
+      hwRadar, homeworkLesson, openHomework, onHomeworkSaved, removeHomework, HW_TAG, onGrade,
       supplementLesson, supPending, supsByLesson, openSupplement, onSupplementSaved,
       setSupStatus, printSup, removeSup, printing, SUP_TAG,
       prepLesson, prepsByLesson, openPrep, onPrepSaved,
@@ -501,7 +532,7 @@ export default {
       archivesByLesson, orphanArchives,
       // 未批完的批改：与存档同一个列表，靠状态标识区分（「继续批改」入口）
       unfinished, unfinishedByLesson, archiveCount,
-      RESUME_TAG, RESUME_LABEL, resumeHref, savedLabel,
+      RESUME_TAG, RESUME_LABEL, resumeHref, savedLabel, removeUnfinished,
       openArchive, closeArchive, removeArchive,
       archiveRawUrl: archiveApi.rawUrl,
       filledSections, analysisPreview, analysisStats,
@@ -803,9 +834,8 @@ export default {
               <button class="btn ghost sm" @click="openFeedback(item)">
                 {{ item.feedback ? '改反馈' : '写反馈' }}
               </button>
-              <button class="btn ghost sm" @click="openHomework(item)">
-                {{ item.homework ? '改作业' : '交作业' }}
-              </button>
+              <button class="btn ghost sm" @click="openHomework(item)"
+                      title="添加一份本次作业（学生分批交可以记多次）">＋ 添加本次作业</button>
               <button class="btn ghost sm" @click="openSupplement(item)"
                       title="挑几样下次上课要给他的材料（题库的题 / 笔记）">课后补充</button>
             </div>
@@ -823,13 +853,23 @@ export default {
             </div>
             <div v-else class="small" style="margin-top:6px; color:var(--warning)">尚未写反馈</div>
 
-            <!-- 作业：跟反馈并列，**各自独立**（可能只有作业没反馈，反之亦然） -->
-            <div v-if="item.homework" style="margin-top:8px">
-              <span class="tag" :class="HW_TAG[item.homework.status] || ''">作业{{ item.homework.status_label }}</span>
-              <span v-for="a in item.homework.scores" :key="a.dim_id" class="tag blue" style="margin-left:4px">
-                {{ a.name }} {{ a.score }}
-              </span>
-              <div v-if="item.homework.note" class="small" style="margin-top:4px">批改备注：{{ item.homework.note }}</div>
+            <!-- 作业：跟反馈并列、**各自独立**；0043 起一节课可以有多份「本次作业」
+                 （学生分批交），每份各自有状态/打分/备注，可单独改或删。
+                 删某一次时它对应的批改 / 继续批改一起删（后端 _delete_one）。 -->
+            <div v-if="item.homeworks && item.homeworks.length" style="margin-top:8px">
+              <div v-for="(hw, hi) in item.homeworks" :key="hw.id" class="hw-item">
+                <span class="tag" :class="HW_TAG[hw.status] || ''">
+                  {{ item.homeworks.length > 1 ? '第 ' + (hi + 1) + ' 次 · ' : '' }}作业{{ hw.status_label }}
+                </span>
+                <span v-for="a in hw.scores" :key="a.dim_id" class="tag blue" style="margin-left:4px">
+                  {{ a.name }} {{ a.score }}
+                </span>
+                <div class="spacer"></div>
+                <button class="btn ghost sm" @click="openHomework(item, hw)">改</button>
+                <button class="btn ghost sm" style="color:var(--danger)"
+                        @click="removeHomework(hw)">删</button>
+                <div v-if="hw.note" class="small" style="margin-top:4px;width:100%">批改备注：{{ hw.note }}</div>
+              </div>
             </div>
             <div v-else class="small muted" style="margin-top:6px">这次作业还没记</div>
 
@@ -852,16 +892,17 @@ export default {
                 <span class="tag" :class="RESUME_TAG[g.status] || ''" style="flex:none">
                   {{ RESUME_LABEL[g.status] || '未完成' }}
                 </span>
-                <span class="small">
+                <span class="small"
+                      :title="'已核对 ' + (g.reviewed || 0) + ' 题 · 批注 ' + (g.marks || 0) + ' 处'">
                   批改 #{{ g.id }}<template v-if="g.items"> · {{ g.items }} 题</template>
-                  <template v-if="g.reviewed"> · 已核对 {{ g.reviewed }}</template>
-                  <template v-else-if="g.items"> · 还没核对</template>
-                  <template v-if="g.marks"> · 批注 {{ g.marks }}</template>
                 </span>
                 <span class="small muted">· {{ savedLabel(g) }}</span>
                 <div class="spacer"></div>
                 <a class="btn sm" :href="resumeHref(g)"
                    title="接着上次的进度继续批改（判定、笔迹、框都还在）">继续批改 →</a>
+                <button class="btn ghost sm" style="color:var(--danger)"
+                        @click="removeUnfinished(g)"
+                        title="只删这一份批改（不是删作业；已导出的存档不动）">删</button>
               </div>
               <div v-for="a in archivesByLesson[item.lesson.id]" :key="a.id" class="archive-line">
                 <span class="tag green" style="flex:none">批改存档</span>
@@ -963,6 +1004,7 @@ export default {
     <FeedbackDialog v-if="feedbackLesson" :lesson="feedbackLesson"
                     @close="feedbackLesson = null" @saved="onSaved" />
     <HomeworkDialog v-if="homeworkLesson" :lesson="homeworkLesson"
+                    :homework="homeworkLesson.homework"
                     @close="homeworkLesson = null" @saved="onHomeworkSaved"
                     @grade="onGrade" />
     <SupplementDialog v-if="supplementLesson" :lesson="supplementLesson"

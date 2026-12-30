@@ -1,4 +1,10 @@
-// 交作业 —— 记这一次课收上来的作业。
+// 添加本次作业 —— 记这一次课收上来的一份作业（0043 起一节课可多份，学生分批交）。
+//
+// 用户 2026-12-02：「学生交作业有可能分批交，目前需要将交作业改为添加『本次作业』，
+// 每一次交的作业有其对应的批改，如果将该次作业删除，其对应的继续批改一起删除。」
+//   · 不传 homework = 添加新的一份（POST）；传了 = 改那一次（PATCH）。
+//   · 原件上传时先不归属，保存时由 file_ids 挂到这一次作业上。
+//   · 「删除本次作业」会把它对应的批改/继续批改一起删（后端 _delete_one）。
 //
 // 为什么单独一个弹窗、而不是塞进课后反馈里（用户定过）：
 //   · 作业能**独立于反馈存在**：老师可能只记「没交」，也可能先收了作业照片、
@@ -27,7 +33,11 @@ const extOf = (name) => String(name || '').split('.').pop().toLowerCase();
 export default {
   name: 'HomeworkDialog',
   components: { Modal },
-  props: { lesson: { type: Object, required: true } },
+  props: {
+    lesson: { type: Object, required: true },
+    // 改了哪一次作业（null = 添加新的一次）。由父组件从时间轴的 homeworks 里带入。
+    homework: { type: Object, default: null },
+  },
   emits: ['close', 'saved', 'grade'],
   setup(props, { emit }) {
     const dims = ref([]);
@@ -58,10 +68,14 @@ export default {
         statusOptions.value = r.status_options || [];
         fileAccept.value = r.accept || '';
         relDir.value = r.rel_dir || '';
-        files.value = r.files || [];
-        prev.value = r.previous || {};
-        const hw = r.homework;
+        // 改哪一次就从列表里取那一次（带它自己的原件/打分/「上次」参照）；
+        // 添加新的一份：原件从空开始（老原件不默认挂到新的一份上）。
+        const all = r.homeworks || [];
+        const wantId = props.homework && props.homework.id;
+        const hw = wantId ? (all.find((x) => x.id === wantId) || null) : null;
         existing.value = hw;
+        prev.value = (hw && hw.previous) || r.previous || {};
+        files.value = hw ? (hw.files || []) : [];
         status.value = hw ? hw.status : 'submitted';
         note.value = hw ? hw.note : '';
         const m = {};
@@ -198,17 +212,23 @@ export default {
           scores: Object.entries(scores.value)
             .filter(([, v]) => v)
             .map(([dimId, score]) => ({ dim_id: Number(dimId), score })),
+          // 这一次作业带哪些原件（新上传的还没归属，保存时一起挂到这一份上）
+          file_ids: files.value.map((f) => f.id).filter(Boolean),
         };
-        const r = await homeworkApi.save(props.lesson.id, payload);
+        const r = existing.value
+          ? await homeworkApi.patch(existing.value.id, payload)
+          : await homeworkApi.add(props.lesson.id, payload);
         const snap = r && r.archive_txt;
         if (snap && snap.ok === false) {
           warn(`作业记下了，但归档文件夹里的 txt 副本没写成：${snap.reason || '原因不明'}`);
         }
-        ok('作业已记录');
+        ok(existing.value ? '这次作业已保存' : '已添加本次作业');
         existing.value = r;
         if (gradeAfter) {
           emit('grade', {
             lessonId: props.lesson.id,
+            // 这一次作业的 id —— 批改挂到它上面（删这次作业时连带删对应的批改）
+            homeworkId: r && r.id,
             // 只要已经落盘的那几份（暂存的没有 id，批改读不到）
             fileIds: files.value.map((f) => f.id).filter(Boolean),
           });
@@ -222,13 +242,14 @@ export default {
       }
     }
 
-    /** 「这次没布置作业 / 不用记」—— 整条撤掉。作业原件留着：撤一条评价不该连坐删学生的作业。 */
+    /** 删掉**这一次**作业 —— 它对应的批改 / 继续批改一起删（用户 2026-12-02 要求）。 */
     async function clearRecord() {
-      if (!window.confirm('把这次的作业记录整个撤掉？（上传的作业原件会留着）')) return;
+      if (!existing.value) return;
+      if (!window.confirm('删掉这一次作业？（它对应的批改 / 继续批改一并删除，这里上传的原件也会删掉）')) return;
       busy.value = true;
       try {
-        await homeworkApi.remove(props.lesson.id);
-        ok('这条作业记录已撤掉');
+        await homeworkApi.removeItem(existing.value.id);
+        ok('这次作业已删掉');
         emit('saved');
       } catch (e) {
         fail(e.message);
@@ -246,19 +267,19 @@ export default {
     };
   },
   template: `
-  <Modal :title="'交作业 · ' + lesson.student_name" @close="$emit('close')">
+  <Modal :title="(existing ? '改本次作业 · ' : '添加本次作业 · ') + lesson.student_name" @close="$emit('close')">
     <div class="small muted" style="margin:-6px 0 14px">
       {{ shortDate(lesson.start_at) }} {{ hhmm(lesson.start_at) }}
       <span v-if="lesson.topic"> · {{ lesson.topic }}</span>
-      <span v-if="existing" class="tag green" style="margin-left:6px">已有记录，正在修改</span>
-      <span v-else class="tag" style="margin-left:6px">还没记过</span>
+      <span v-if="existing" class="tag green" style="margin-left:6px">修改已有的一次作业</span>
+      <span v-else class="tag" style="margin-left:6px">新增一次（之前的作业不受影响）</span>
     </div>
 
     <div v-if="loading" class="empty">加载中…</div>
     <template v-else>
       <!-- 状态：先问「交没交」，再谈别的。未交就是没作业可评。 -->
       <div class="field">
-        <label>这次作业 <span class="muted small">（没布置就直接关掉，什么都不会留下）</span></label>
+        <label>本次作业 <span class="muted small">（交没交；没布置就直接关掉，什么都不会留下）</span></label>
         <div class="chips">
           <span v-for="o in statusOptions" :key="o.value" class="chip"
                 :class="{ on: status === o.value }" @click="status = o.value">{{ o.label }}</span>
@@ -335,11 +356,11 @@ export default {
 
     <template #foot>
       <button v-if="existing" class="btn ghost" style="color:var(--danger)"
-              :disabled="busy || saving" @click="clearRecord">撤销记录</button>
+              :disabled="busy || saving" @click="clearRecord">删除本次作业</button>
       <button class="btn" @click="$emit('close')">取消</button>
       <!-- 注意必须写 save()：写成 @click="save" 会把 MouseEvent 当成 gradeAfter 传进去 -->
       <button class="btn primary" :disabled="saving || loading" @click="save()">
-        {{ saving ? '保存中…' : '保存' }}
+        {{ saving ? '保存中…' : '保存本次作业' }}
       </button>
       <button class="btn" :disabled="saving || loading" @click="save(true)"
               title="先保存这次作业，再跳到批改台让 AI 判对错">

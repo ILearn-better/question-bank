@@ -79,6 +79,19 @@ def get_grade(gid: int, db: Session = Depends(get_db)):
     return store.detail(db, grade)
 
 
+@router.delete("/homework-grades/{gid}")
+def delete_grade(gid: int, db: Session = Depends(get_db)):
+    """**独立删掉一份批改**（继续批改也可以单独删，不必先删作业记录）。
+
+    硬删：逐题结果 / 笔迹 / 框 / 本机页图缓存 / 插在卷面上的图一起清掉；
+    已导出的 `grade_archives` PDF 保留（grade_id 置空）。正在跑的会先叫停。
+    """
+    try:
+        return store.delete_grade(db, gid)
+    except store.GradeError as e:
+        raise _fail(e) from e
+
+
 @router.patch("/homework-grades/{gid}")
 def patch_grade_setup(gid: int, payload: GradeSetupPatch, db: Session = Depends(get_db)):
     """开批**之前**改「判定依据」：AI 自己解 / 老师给的答案 / 老师给的评分细则。
