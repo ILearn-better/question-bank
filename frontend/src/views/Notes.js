@@ -1264,7 +1264,10 @@ export default {
   template: `
   <div>
     <div class="page-head" v-if="!zen">
-      <h1>笔记</h1>
+      <div>
+        <div class="eyebrow">内容生产 · 笔记</div>
+        <h1>笔记</h1>
+      </div>
       <span class="sub">Markdown 正文 · 公式实时渲染 · 插图 · 板书笔画</span>
     </div>
 
@@ -1273,27 +1276,29 @@ export default {
       <!-- ============ 左：笔记列表（目录树） ============ -->
       <div class="notes-side" v-if="showSide">
         <div class="card nb-card" @click="closeMenu">
-          <!-- 工具栏：新建落在「选中的目录」；搜索一开就切成平铺结果 -->
-          <div class="nb-tools">
+          <!-- 顶：搜索 + 新建（搜索一开就切成平铺结果） -->
+          <div class="nb-top">
+            <div class="nb-search">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round"><circle cx="7" cy="7" r="3.7"/><path d="M10 10l3 3"/></svg>
+              <input type="text" v-model="keyword" placeholder="搜标题 / 正文" @input="onSearch">
+            </div>
             <button class="btn primary sm" @click="createNote()"
-                    :title="selectedFolder ? '新建在当前选中的目录里' : '新建在「未归档」里'">新建笔记</button>
-            <button class="btn sm" @click="startNewFolder(selectedFolder || tree.unfiled_root_id)"
-                    title="在你选中的目录里建一个子目录">新建目录</button>
-            <button class="btn sm" @click="startNewGroup"
-                    title="建一个最顶层分组（DSE 数学、IB 数学…笔记自己的分类，跟体系无关）">新建分组</button>
-            <input type="text" v-model="keyword" placeholder="搜标题 / 正文" @input="onSearch">
+                    :title="selectedFolder ? '新建在当前选中的目录里' : '新建在「未归档」里'">新建</button>
           </div>
-          <!-- 少用的两件事另起一行：把现成文档变笔记、整体备份/迁移 -->
-          <div class="nb-tools">
-            <button class="btn sm ghost" :disabled="importingDoc" @click="pickDoc"
-                    title="Word / PDF / HTML / 文本 / PPT 都能导入；会转成 Markdown，并把原件一起存进笔记">
-              {{ importingDoc ? '正在转换…' : '导入文档' }}
-            </button>
+          <!-- 少用的四件事收成一行文字链接 -->
+          <div class="nb-links">
+            <span @click="startNewFolder(selectedFolder || tree.unfiled_root_id)"
+                  title="在你选中的目录里建一个子目录">＋ 目录</span>
+            <span @click="startNewGroup"
+                  title="建一个最顶层分组（DSE 数学、IB 数学…笔记自己的分类，跟体系无关）">＋ 分组</span>
+            <span :class="{ off: importingDoc }" @click="!importingDoc && pickDoc()"
+                  title="Word / PDF / HTML / 文本 / PPT 都能导入；会转成 Markdown，并把原件一起存进笔记">
+              {{ importingDoc ? '转换中…' : '导入' }}
+            </span>
             <input ref="docEl" type="file" style="display:none"
                    accept=".docx,.doc,.pdf,.html,.htm,.txt,.md,.pptx,.ppt,.rtf" @change="onDocPicked">
-            <button class="btn sm ghost" @click="openTransfer" title="导出成一个 zip / 从 zip 导入（换设备用）">
-              备份 / 迁移
-            </button>
+            <span @click="openTransfer" title="导出成一个 zip / 从 zip 导入（换设备用）">备份</span>
           </div>
 
           <!-- 搜索：平铺结果 + 每篇的路径（在树里高亮反而难找） -->
@@ -1304,7 +1309,7 @@ export default {
                 <input v-if="editing && editing.mode === 'rename' && editing.id === n.id"
                        :ref="focusEdit" class="nb-inline" v-model="editing.value"
                        @click.stop @keyup.enter="commitEdit" @keyup.esc="cancelEdit" @blur="commitEdit">
-                <template v-else><span v-if="n.pinned" class="pin">📌 </span>{{ n.title }}</template>
+                <template v-else><svg v-if="n.pinned" class="pin" viewBox="0 0 16 16" fill="currentColor"><path d="M9.3 2.8l3.9 3.9-1 .6-1.9 1.9.3 2.5-1 1-2.4-2.4-2.8 2.8-.7-.7 2.8-2.8-2.4-2.4 1-1 2.5.3 1.9-1.9z"/></svg>{{ n.title }}</template>
               </div>
               <div class="nb-path">{{ n.path || '（没有目录）' }}</div>
               <div class="note-meta">
@@ -1320,7 +1325,7 @@ export default {
           <div v-else class="nb-tree">
             <!-- 新建分组的输入行：放在最上面，新分组也建在最前面 -->
             <div v-if="editing && editing.mode === 'newGroup'" class="nb-row editing">
-              <span class="nb-caret">▸</span>
+              <span class="nb-caret"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.8 10.2 8 6 12.2"/></svg></span>
               <input :ref="focusEdit" class="nb-inline" v-model="editing.value"
                      placeholder="分组名（如 DSE 数学），回车确定" @keyup.enter="commitEdit"
                      @keyup.esc="cancelEdit" @blur="commitEdit">
@@ -1346,9 +1351,12 @@ export default {
                  @click="onRowClick(row)"
                  @contextmenu.prevent="openMenu(row, $event)">
               <!-- 展开三角：只有目录/体系有 -->
-              <span v-if="row.kind !== 'note'" class="nb-caret"
-                    @click.stop="toggleExpand(row.node.id)">{{ expanded[row.node.id] ? '▾' : '▸' }}</span>
-              <span v-else class="nb-caret">·</span>
+              <span v-if="row.kind !== 'note'" class="nb-caret" :class="{ open: !!expanded[row.node.id] }"
+                    @click.stop="toggleExpand(row.node.id)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                     stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.8 10.2 8 6 12.2"/></svg>
+              </span>
+              <span v-else class="nb-caret dot">·</span>
 
               <!-- 改名：原地变输入框 -->
               <input v-if="editing && editing.mode === 'rename' && editing.id === row.node.id"
@@ -1356,7 +1364,8 @@ export default {
                      @click.stop @keyup.enter="commitEdit" @keyup.esc="cancelEdit" @blur="commitEdit">
               <template v-else>
                 <span class="nb-name" :title="row.kind === 'note' ? row.node.title : row.node.name">
-                  <span v-if="row.kind === 'note' && row.node.pinned" class="pin">📌</span>{{ row.kind === 'note' ? row.node.title : row.node.name }}
+                  <svg v-if="row.kind === 'note' && row.node.pinned" class="pin" viewBox="0 0 16 16"
+                       fill="currentColor" aria-label="置顶"><path d="M9.3 2.8l3.9 3.9-1 .6-1.9 1.9.3 2.5-1 1-2.4-2.4-2.8 2.8-.7-.7 2.8-2.8-2.4-2.4 1-1 2.5.3 1.9-1.9z"/></svg>{{ row.kind === 'note' ? row.node.title : row.node.name }}
                 </span>
                 <span v-if="row.kind !== 'note' && row.node.count" class="nb-count">{{ row.node.count }}</span>
               </template>
@@ -1376,7 +1385,6 @@ export default {
           <!-- 树的操作提示：拖拽是主要方式，但得先让人知道能拖 -->
           <div v-if="!searching" class="small muted nb-tip">
             拖动可改层级与顺序；「⋯」里有重命名 / 上下移 / 删除。删目录不会删笔记（内容会移到上一级）。
-            <br>最上层是分组（DSE 数学、IB 数学这类）—— 那是笔记自己的分类，跟体系无关联，随便建与改。
           </div>
         </div>
       </div>
@@ -1386,49 +1394,77 @@ export default {
         <div v-if="!hasNote" class="empty">左边选一篇笔记，或新建一篇</div>
 
         <template v-else>
-          <div class="notes-toolbar">
-            <input type="text" v-model="cur.title" style="width:200px;font-weight:600"
+          <div class="note-head">
+            <input class="note-title-inp" type="text" v-model="cur.title"
+                   placeholder="标题" aria-label="笔记标题"
                    @input="onTitleInput" @blur="saveNow">
-            <div class="chips" style="margin:0">
-              <span class="chip" :class="{ on: mode === 'edit' }" @click="mode = 'edit'">编辑</span>
-              <span class="chip" :class="{ on: mode === 'split' }" @click="mode = 'split'">分栏</span>
-              <span class="chip" :class="{ on: mode === 'preview' }" @click="mode = 'preview'">预览</span>
-            </div>
-            <span class="sep"></span>
-            <button class="btn sm" @click="pickImage">插入图片</button>
-            <input ref="fileEl" type="file" accept="image/*" style="display:none" @change="onImageFile">
-            <button class="btn sm" :disabled="!hasNote || pickingQ"
-                    title="从题库里找一道题插到光标处（可按关键字、标签、知识点搜）"
-                    @click="showPickQ = true">插入题目</button>
-            <button class="btn sm" :class="{ primary: inkOn }" @click="toggleInk">
-              {{ inkOn ? '关闭画笔' : '画笔' }}
-            </button>
-            <button class="btn sm" :class="{ primary: showSide }" @click="toggleSide"
-                    :title="showSide ? '收起左侧笔记列表' : '展开左侧笔记列表'">
-              {{ showSide ? '收起侧栏' : '展开侧栏' }}
-            </button>
-            <button class="btn sm" :class="{ primary: showOutline }" @click="toggleOutline"
-                    :title="showOutline ? '收起右侧目录' : '展开右侧目录'">
-              目录
-            </button>
-            <button class="btn sm" :class="{ primary: showFormula }" @click="showFormula = !showFormula">
-              公式速查
-            </button>
-            <button class="btn sm" @click="showExport = true">导出</button>
-            <button class="btn sm" :class="{ primary: zen }" @click="toggleZen"
-                    :title="zen ? '退出全屏（Esc）' : '全屏：只留 Markdown 代码与预览'">
-              {{ zen ? '退出全屏' : '全屏' }}
-            </button>
-            <span style="flex:1"></span>
-            <span class="muted" style="font-size:12px">
-              <span v-if="saveState === 'dirty'">未保存</span>
-              <span v-else-if="saveState === 'saving'">保存中…</span>
-              <span v-else-if="saveState === 'saved'">已保存</span>
-              <span v-else-if="saveState === 'error'" style="color:var(--danger)">保存失败</span>
+            <span class="note-state">
+              <template v-if="saveState === 'dirty'">未保存</template>
+              <template v-else-if="saveState === 'saving'">保存中…</template>
+              <template v-else-if="saveState === 'saved'">已保存</template>
+              <template v-else-if="saveState === 'error'" style="color:var(--danger)">保存失败</template>
             </span>
           </div>
 
-          <div v-if="inkOn" class="notes-toolbar" style="margin-top:-4px">
+          <div class="note-tools">
+            <div class="seg" role="group" aria-label="编辑模式">
+              <button :class="{ on: mode === 'edit' }" @click="mode = 'edit'">编辑</button>
+              <button :class="{ on: mode === 'split' }" @click="mode = 'split'">分栏</button>
+              <button :class="{ on: mode === 'preview' }" @click="mode = 'preview'">预览</button>
+            </div>
+            <span class="vline"></span>
+            <button class="tbtn" @click="pickImage" title="插入图片">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.2"/><circle cx="5.8" cy="6.6" r="1"/><path d="M2.8 11.4l3-2.8 2.3 2.1 1.9-1.8 3.2 3"/></svg>
+              <span>图片</span>
+            </button>
+            <input ref="fileEl" type="file" accept="image/*" style="display:none" @change="onImageFile">
+            <button class="tbtn" :disabled="!hasNote || pickingQ"
+                    title="从题库里找一道题插到光标处（可按关键字、标签、知识点搜）"
+                    @click="showPickQ = true">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V4.3a1 1 0 0 1 1-1h6.8a1 1 0 0 1 1 1V13"/><path d="M3.5 12.2a1 1 0 0 1 1-1h7.8"/><path d="M6 6h3.6M6 8.4h3.6"/></svg>
+              <span>插入题目</span>
+            </button>
+            <button class="tbtn" :class="{ on: inkOn }" @click="toggleInk"
+                    :title="inkOn ? '关闭画笔' : '在预览上写板书笔画'">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l.7-2.6 6.7-6.7a1 1 0 0 1 1.4 0l.9.9a1 1 0 0 1 0 1.4l-6.7 6.7z"/><path d="M9.4 4.7l1.9 1.9"/></svg>
+              <span>画笔</span>
+            </button>
+            <button class="tbtn" :class="{ on: showSide }" @click="toggleSide"
+                    :title="showSide ? '收起左侧笔记列表' : '展开左侧笔记列表'">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.2"/><path d="M6.2 3.2v9.6"/></svg>
+              <span>侧栏</span>
+            </button>
+            <span class="sp"></span>
+            <button class="tbtn" :class="{ on: showOutline }" @click="toggleOutline"
+                    title="右侧目录">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round"><path d="M5.6 4.4h7.8M5.6 8h7.8M5.6 11.6h7.8"/><path d="M2.8 4.4h.01M2.8 8h.01M2.8 11.6h.01" stroke-width="1.8"/></svg>
+              <span>目录</span>
+            </button>
+            <button class="tbtn" :class="{ on: showFormula }" @click="showFormula = !showFormula"
+                    title="公式速查">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 4H4.6l3.6 4-3.6 4h7"/></svg>
+              <span>公式</span>
+            </button>
+            <button class="tbtn" :class="{ on: zen }" @click="toggleZen"
+                    :title="zen ? '退出全屏（Esc）' : '全屏：只留 Markdown 代码与预览'">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 3.6h3v3M6.4 12.4h-3v-3M12.6 3.6l-3.9 3.9M3.4 12.4l3.9-3.9"/></svg>
+              <span>{{ zen ? '退出全屏' : '全屏' }}</span>
+            </button>
+            <button class="tbtn" @click="showExport = true" title="导出 Word / PDF">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v7.2M5.2 7.6 8 10.4l2.8-2.8M3.2 12.6h9.6"/></svg>
+              <span>导出</span>
+            </button>
+          </div>
+
+          <div v-if="inkOn" class="ink-bar">
             <div class="ink-tools">
               <span class="muted" style="font-size:12px">笔色</span>
               <span v-for="c in colors" :key="c.value" class="ink-swatch"
@@ -1447,11 +1483,11 @@ export default {
             </div>
           </div>
 
-          <div v-if="libState === 'loading'" class="muted" style="font-size:12px;margin-bottom:6px">
+          <div v-if="libState === 'loading'" class="muted" style="font-size:12px;max-width:664px;margin:0 auto 6px">
             正在加载 Markdown / 公式库…
           </div>
           <div v-if="libState === 'error'" class="muted"
-               style="font-size:12px;margin-bottom:6px;display:flex;align-items:center;gap:8px">
+               style="font-size:12px;max-width:664px;margin:0 auto 6px;display:flex;align-items:center;gap:8px">
             <span>⚠️ Markdown / 公式库没加载上（{{ libError }}）—— 正文照样能编辑保存，
             但只按纯文本显示，公式也不会渲染。</span>
             <button class="btn sm" @click="initLibs">重试</button>
@@ -1493,8 +1529,7 @@ export default {
         <div v-if="showFormula" class="card notes-formula">
           <h2>公式速查</h2>
           <div class="muted" style="font-size:11.5px;margin-bottom:10px">
-            点一下就插到光标处，光标停在空位上。行内用 <code>$…$</code>，独立一行用 <code>$$…$$</code>；
-            从别处粘来的 <code>\\(…\\)</code> 写法也认。
+            点一下就插到光标处，光标停在空位上。行内用 <code>$…$</code>，独立一行用 <code>$$…$$</code>。
           </div>
           <div v-for="g in snippets" :key="g.title" class="fx-group">
             <div class="fx-title">{{ g.title }}</div>

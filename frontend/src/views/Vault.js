@@ -144,168 +144,198 @@ export default {
     };
   },
   template: `
-  <div style="max-width:1000px">
-    <div class="card">
-      <h2>题库文件</h2>
-      <div class="muted small" style="line-height:1.8;margin-bottom:12px">
-        一道题一个 <code>.md</code> 文件，放在这个文件夹里。用 Obsidian「打开文件夹作为库」就能改题、
-        补答案、贴图；改完点「同步」把改动收进题库。<b>不在</b>这个文件夹里的题（网页上录的）不受影响。<br />
-        讲义（一份 md 里既写讲解又放题）放在 <code>讲义</code> 文件夹，开头写
-        <code>shike: lecture</code>；同步时<b>只收</b>它 <code>## 题目</code> 下面的每一道题，知识部分一个字符都不动。
-      </div>
-
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span class="muted small" style="flex:none">文件夹</span>
-        <code style="background:var(--panel-2);padding:4px 8px;border-radius:4px;font-size:12px;word-break:break-all;flex:1;min-width:240px">{{ status ? status.root : '…' }}</code>
-        <button class="btn sm" :disabled="!status" @click="copyPath">复制路径</button>
-        <button class="btn sm" :disabled="!status" @click="openFolder">打开文件夹</button>
-        <button class="btn sm" :disabled="!!busy" @click="seedTemplate">生成模板</button>
-      </div>
-
-      <div v-if="status && !status.writable"
-           style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#fef0f0;color:#a32d2d;font-size:12px">
-        这个目录写不进去（只读盘 / 没有权限），同步会失败
-      </div>
-
-      <div v-if="status" style="display:flex;gap:26px;margin-top:16px;flex-wrap:wrap">
-        <div>
-          <div style="font-size:22px;font-weight:600">{{ status.md_questions }}</div>
-          <div class="muted small">篇题目 md</div>
-        </div>
-        <div>
-          <div style="font-size:22px;font-weight:600">{{ status.linked }}</div>
-          <div class="muted small">道题已关联文件</div>
-        </div>
-        <div>
-          <div style="font-size:22px;font-weight:600">{{ status.md_lectures }}</div>
-          <div class="muted small">篇讲义</div>
-        </div>
-        <div v-if="status.note_linked">
-          <div style="font-size:22px;font-weight:600">{{ status.note_linked }}</div>
-          <div class="muted small">道题的正文在讲义里</div>
-        </div>
-        <div>
-          <div style="font-size:22px;font-weight:600">{{ status.md_total - status.md_questions - status.md_lectures }}</div>
-          <div class="muted small">其他 md（既不是题也不是讲义）</div>
-        </div>
-      </div>
+  <div>
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">内容生产 · 题库文件</div>
+      <h1>题库文件</h1>
     </div>
+    <span class="sub">一道题一个 .md，用 Obsidian 改，改完同步回题库</span>
+  </div>
 
-    <div class="card">
-      <h2>同步</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="btn primary" :disabled="!!busy" @click="scan(false)">
-          {{ busy === 'sync' ? '同步中…' : '同步（文件 → 题库）' }}
-        </button>
-        <button class="btn" :disabled="!!busy" @click="scan(true)">
-          {{ busy === 'preview' ? '预览中…' : '只预览会改什么' }}
-        </button>
-        <span style="width:1px;height:20px;background:var(--border);margin:0 6px"></span>
-        <button class="btn" :disabled="!!busy" @click="doExport">
-          {{ busy === 'export' ? '导出中…' : '把题库里的题导出成 md' }}
-        </button>
-        <input type="number" min="1" max="2000" v-model="exportLimit"
-               style="width:90px" :disabled="!!busy" />
-        <span class="muted small">道（只导出磁盘上还没有文件的题；文件删了也会重新写出来）</span>
-      </div>
-      <div class="muted small" style="margin-top:10px;line-height:1.8">
-        「预览」不改任何东西；「同步」会按文件内容更新题库，并在你<b>第一次</b>同步某篇时往它的
-        frontmatter 里补一行 <code>shike_id</code>（题目身份，别手改）。讲义里则是在每道题的
-        标题下面补一行 <code>shike_id</code> 注释 —— Obsidian 阅读视图看不到它。
-      </div>
-    </div>
+  <div class="vault-grid">
+    <div class="vault-left">
+      <div class="card">
+        <h2>题库文件</h2>
+        <div class="muted small vhint">
+          一道题一个 <code>.md</code> 文件，放在这个文件夹里。用 Obsidian「打开文件夹作为库」就能改题、
+          补答案、贴图；改完点「同步」把改动收进题库。<b>不在</b>这个文件夹里的题（网页上录的）不受影响。<br />
+          讲义（一份 md 里既写讲解又放题）放在 <code>讲义</code> 文件夹，开头写
+          <code>shike: lecture</code>；同步时<b>只收</b>它 <code>## 题目</code> 下面的每一道题，知识部分一个字符都不动。
+        </div>
 
-    <div class="card" v-if="report">
-      <h2>{{ report.dry_run ? '预览结果（没有改动任何东西）' : '同步结果' }}</h2>
-      <div class="muted small" style="margin-bottom:10px">扫了 {{ report.scanned }} 篇 md</div>
+        <div class="pathrow">
+          <span class="pathlabel">文件夹</span>
+          <code class="pathval">{{ status ? status.root : '…' }}</code>
+        </div>
+        <div class="pathacts">
+          <button class="btn ghost sm" :disabled="!status" @click="copyPath">复制路径</button>
+          <button class="btn ghost sm" :disabled="!status" @click="openFolder">打开文件夹</button>
+          <button class="btn ghost sm" :disabled="!!busy" @click="seedTemplate">生成模板</button>
+        </div>
 
-      <div v-if="nothingHappened && !report.skipped.length"
-           class="small" style="color:var(--success);margin-bottom:10px">
-        没有需要处理的东西，题库和文件是一致的。
-      </div>
+        <div v-if="status && !status.writable" class="notice warn">
+          这个目录写不进去（只读盘 / 没有权限），同步会失败
+        </div>
 
-      <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin-bottom:12px">
-        <span>新增 <b style="color:var(--success)">{{ report.created.length }}</b></span>
-        <span>更新 <b style="color:var(--primary)">{{ report.updated.length }}</b></span>
-        <span>未变 <b>{{ report.unchanged }}</b></span>
-        <span v-if="report.lectures && report.lectures.length">讲义 <b>{{ report.lectures.length }}</b></span>
-        <span>跳过 <b>{{ report.skipped.length }}</b></span>
-        <span v-if="report.errors.length">失败 <b style="color:var(--danger)">{{ report.errors.length }}</b></span>
-        <span v-if="report.warnings.length">提醒 <b style="color:var(--warning)">{{ report.warnings.length }}</b></span>
-        <span v-if="report.extra_images.length">多图 <b style="color:var(--warning)">{{ report.extra_images.length }}</b></span>
-        <span v-if="report.missing.length">文件丢失 <b style="color:var(--warning)">{{ report.missing.length }}</b></span>
-      </div>
-
-      <!-- 讲义：一篇对应好几道题，单独一栏，别和「新增 N 道」混在一起 -->
-      <div v-if="report.lectures && report.lectures.length" style="margin-bottom:12px">
-        <div class="muted small" style="margin-bottom:2px">讲义（只收题目部分，知识部分不动）</div>
-        <div v-for="l in report.lectures" :key="'L'+l.path" class="small" style="line-height:1.9">
-          · {{ l.path }}
-          <span v-if="l.created.length" style="color:var(--success)">新增 {{ l.created.length }} 道</span>
-          <span v-if="l.updated.length" style="color:var(--primary)">更新 {{ l.updated.length }} 道</span>
-          <span v-if="l.unchanged" class="muted">未变 {{ l.unchanged }} 道</span>
-          <div v-for="(s, si) in l.skipped" :key="'Ls'+si" class="muted" style="padding-left:16px">
-            第 {{ s.unit }} 段：{{ s.reason }}
+        <div v-if="status" class="vstats">
+          <div class="vs-row">
+            <span class="vs-k">题目 md</span>
+            <span class="vs-v">{{ status.md_questions }}</span>
           </div>
-          <div v-for="(e, ei) in l.errors" :key="'Le'+ei" style="color:var(--danger);padding-left:16px">
-            第 {{ e.unit }} 段：{{ e.error }}
+          <div class="vs-row">
+            <span class="vs-k">已关联文件的题</span>
+            <span class="vs-v">{{ status.linked }}</span>
           </div>
-          <div v-for="(w, wi) in l.warnings" :key="'Lw'+wi" style="color:var(--warning);padding-left:16px">
-            第 {{ w.unit }} 段：{{ w.messages.join('；') }}
+          <div class="vs-row">
+            <span class="vs-k">讲义</span>
+            <span class="vs-v">{{ status.md_lectures }}</span>
+          </div>
+          <div class="vs-row" v-if="status.note_linked">
+            <span class="vs-k">正文在讲义里的题</span>
+            <span class="vs-v">{{ status.note_linked }}</span>
+          </div>
+          <div class="vs-row">
+            <span class="vs-k">其他 md <small>（既不是题也不是讲义）</small></span>
+            <span class="vs-v">{{ status.md_total - status.md_questions - status.md_lectures }}</span>
           </div>
         </div>
       </div>
 
-      <div v-if="report.created.length" style="margin-bottom:10px">
-        <div class="muted small" style="margin-bottom:2px">新增</div>
-        <div v-for="x in report.created" :key="'c'+x.path" class="small" style="line-height:1.9">
-          <span style="color:var(--success)">+</span> {{ x.path }}
+      <div class="card">
+        <h2>同步</h2>
+        <div class="sync-row">
+          <button class="btn primary" :disabled="!!busy" @click="scan(false)">
+            {{ busy === 'sync' ? '同步中…' : '同步（文件 → 题库）' }}
+          </button>
+          <span class="spacer"></span>
+          <button class="btn ghost sm" :disabled="!!busy" @click="scan(true)">
+            {{ busy === 'preview' ? '预览中…' : '只预览会改什么' }}
+          </button>
         </div>
-      </div>
-
-      <div v-if="report.updated.length" style="margin-bottom:10px">
-        <div class="muted small" style="margin-bottom:2px">更新</div>
-        <div v-for="x in report.updated" :key="'u'+x.path" class="small" style="line-height:1.9">
-          <span style="color:var(--primary)">~</span> {{ x.path }}
+        <div class="sync-row">
+          <button class="btn" :disabled="!!busy" @click="doExport">
+            {{ busy === 'export' ? '导出中…' : '把题库里的题导出成 md' }}
+          </button>
+          <input type="number" min="1" max="2000" v-model="exportLimit" class="sync-limit"
+                 :disabled="!!busy" title="每批多少道" />
+          <span class="muted small">道</span>
         </div>
-      </div>
-
-      <div v-for="(e, i) in report.errors" :key="'e'+i"
-           style="margin-bottom:6px;padding:8px 10px;border-radius:6px;background:#fef0f0;color:#a32d2d;font-size:12px;line-height:1.7">
-        <div style="font-weight:500">{{ e.path }}</div>
-        <div>{{ e.error }}<span v-if="e.detail">（{{ e.detail }}）</span></div>
-      </div>
-
-      <div v-for="(w, i) in report.warnings" :key="'w'+i"
-           class="small" style="color:var(--warning);line-height:1.8">
-        ! {{ w.path }}：{{ w.messages.join('；') }}
-      </div>
-
-      <div v-for="(x, i) in report.extra_images" :key="'x'+i"
-           class="small" style="color:var(--warning);line-height:1.8">
-        ! {{ x.path }}：多了 {{ x.images.length }} 张题干图没入库（{{ x.images.join('、') }}）
-      </div>
-
-      <div v-if="report.missing.length" style="margin-top:10px">
-        <div class="muted small" style="margin-bottom:2px">
-          这些题记着来源文件，但文件已经不在了（<b>没有删题</b>，只是提醒）
-        </div>
-        <div v-for="m in report.missing" :key="'m'+m.id" class="small"
-             style="color:var(--warning);line-height:1.8">! {{ m.path }}</div>
-      </div>
-
-      <div v-if="report.skipped.length" style="margin-top:10px">
-        <div class="muted small" style="margin-bottom:2px">跳过的文件</div>
-        <div v-for="s in report.skipped" :key="'s'+s.path" class="small muted" style="line-height:1.8">
-          - {{ s.path }}（{{ s.reason }}）
-        </div>
+        <p class="muted small sync-note">
+          只导出磁盘上还没有文件的题；文件删了也会重新写出来。<br>
+          「预览」不改任何东西；「同步」会按文件内容更新题库，并在你<b>第一次</b>同步某篇时往它的
+          frontmatter 里补一行 <code>shike_id</code>（题目身份，别手改）。讲义里则是在每道题的
+          标题下面补一行 <code>shike_id</code> 注释 —— Obsidian 阅读视图看不到它。
+        </p>
       </div>
     </div>
 
-    <div class="card" v-if="exportResult && exportResult.failed.length">
-      <h2>这几道导出失败了</h2>
-      <div v-for="f in exportResult.failed" :key="'f'+f.id" class="small"
-           style="color:var(--danger);line-height:1.8">{{ f.id }}：{{ f.error }}</div>
+    <div class="vault-right">
+      <div class="card rep" v-if="report">
+        <h2>
+          <span class="rep-title">{{ report.dry_run ? '预览结果' : '同步结果' }}</span>
+          <span class="sub">{{ report.dry_run ? '没有改动任何东西' : '已写进题库' }}</span>
+          <span class="sub">· 扫了 {{ report.scanned }} 篇 md</span>
+        </h2>
+
+        <div v-if="nothingHappened && !report.skipped.length" class="rep-empty">
+          <div class="re-mark">✓</div>
+          <div class="re-rule"></div>
+          <div class="re-t">没有需要处理的东西。</div>
+          <p class="re-d">题库已经和文件对齐，可以放心关掉这一页。</p>
+          <div class="re-a">
+            <button class="btn ghost sm" @click="scan(true)">再预览一次</button>
+            <button class="btn ghost sm" @click="openFolder">打开文件夹</button>
+          </div>
+        </div>
+
+        <div class="rep-sum">
+          <span>新增 <b class="sv-ok">{{ report.created.length }}</b></span>
+          <span>更新 <b class="sv-up">{{ report.updated.length }}</b></span>
+          <span>未变 <b>{{ report.unchanged }}</b></span>
+          <span v-if="report.lectures && report.lectures.length">讲义 <b>{{ report.lectures.length }}</b></span>
+          <span>跳过 <b>{{ report.skipped.length }}</b></span>
+          <span v-if="report.errors.length">失败 <b class="sv-err">{{ report.errors.length }}</b></span>
+          <span v-if="report.warnings.length">提醒 <b class="sv-warn">{{ report.warnings.length }}</b></span>
+          <span v-if="report.extra_images.length">多图 <b class="sv-warn">{{ report.extra_images.length }}</b></span>
+          <span v-if="report.missing.length">文件丢失 <b class="sv-warn">{{ report.missing.length }}</b></span>
+        </div>
+
+        <!-- 讲义：一篇对应好几道题，单独一栏，别和「新增 N 道」混在一起 -->
+        <div v-if="report.lectures && report.lectures.length" class="rep-sec">
+          <div class="rep-cap">讲义（只收题目部分，知识部分不动）</div>
+          <div v-for="l in report.lectures" :key="'L'+l.path" class="rep-line">
+            <span class="rep-path">{{ l.path }}</span>
+            <span v-if="l.created.length" class="rep-act ok">新增 {{ l.created.length }} 道</span>
+            <span v-if="l.updated.length" class="rep-act up">更新 {{ l.updated.length }} 道</span>
+            <span v-if="l.unchanged" class="muted">未变 {{ l.unchanged }} 道</span>
+            <div v-for="(s, si) in l.skipped" :key="'Ls'+si" class="rep-sub">
+              第 {{ s.unit }} 段：{{ s.reason }}
+            </div>
+            <div v-for="(e, ei) in l.errors" :key="'Le'+ei" class="rep-sub err">
+              第 {{ e.unit }} 段：{{ e.error }}
+            </div>
+            <div v-for="(w, wi) in l.warnings" :key="'Lw'+wi" class="rep-sub warn">
+              第 {{ w.unit }} 段：{{ w.messages.join('；') }}
+            </div>
+          </div>
+        </div>
+
+        <div v-if="report.created.length" class="rep-sec">
+          <div class="rep-cap">新增</div>
+          <div v-for="x in report.created" :key="'c'+x.path" class="rep-line">
+            <span class="rep-act ok">增</span>
+            <span class="rep-path">{{ x.path }}</span>
+          </div>
+        </div>
+
+        <div v-if="report.updated.length" class="rep-sec">
+          <div class="rep-cap">更新</div>
+          <div v-for="x in report.updated" :key="'u'+x.path" class="rep-line">
+            <span class="rep-act up">改</span>
+            <span class="rep-path">{{ x.path }}</span>
+          </div>
+        </div>
+
+        <div v-for="(e, i) in report.errors" :key="'e'+i" class="rep-msg err">
+          <div class="rm-p">{{ e.path }}</div>
+          <div class="rm-d">{{ e.error }}<span v-if="e.detail">（{{ e.detail }}）</span></div>
+        </div>
+
+        <div v-for="(w, i) in report.warnings" :key="'w'+i" class="rep-msg warn">
+          <span class="rep-act warn">警</span>
+          {{ w.path }}：{{ w.messages.join('；') }}
+        </div>
+
+        <div v-for="(x, i) in report.extra_images" :key="'x'+i" class="rep-msg warn">
+          <span class="rep-act warn">警</span>
+          {{ x.path }}：多了 {{ x.images.length }} 张题干图没入库（{{ x.images.join('、') }}）
+        </div>
+
+        <div v-if="report.missing.length" class="rep-sec">
+          <div class="rep-cap">这些题记着来源文件，但文件已经不在了（<b>没有删题</b>，只是提醒）</div>
+          <div v-for="m in report.missing" :key="'m'+m.id" class="rep-line">
+            <span class="rep-act warn">警</span>
+            <span class="rep-path">{{ m.path }}</span>
+          </div>
+        </div>
+
+        <div v-if="report.skipped.length" class="rep-sec">
+          <div class="rep-cap">跳过的文件</div>
+          <div v-for="s in report.skipped" :key="'s'+s.path" class="rep-line muted">
+            <span class="rep-act skip">跳</span>
+            <span class="rep-path">{{ s.path }}（{{ s.reason }}）</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card rep" v-if="exportResult && exportResult.failed.length">
+        <h2>这几道导出失败了</h2>
+        <div v-for="f in exportResult.failed" :key="'f'+f.id" class="rep-msg err">
+          <div class="rm-d">{{ f.id }}：{{ f.error }}</div>
+        </div>
+      </div>
     </div>
+  </div>
   </div>`,
 };

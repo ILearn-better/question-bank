@@ -251,12 +251,16 @@ export default {
     const pickedIds = computed(() => picked.value.map((q) => q.id));
     const isPicked = (q) => pickedIds.value.includes(q.id);
 
+    /* ⚠️ 进卷子一律「换一个新数组」，不要 push：
+     *   `watch([picked, …])` 监听的是 ref 本身，push 不改引用 → watch 不触发 →
+     *   已选行里的题干容器（pick:<id>）永远没人去画，看起来就是一列空白。 */
     function add(q) {
-      if (!isPicked(q)) picked.value.push(q);
+      if (!isPicked(q)) picked.value = picked.value.concat([q]);
     }
     function addPage() {
       const before = picked.value.length;
-      rows.value.forEach(add);
+      const fresh = rows.value.filter((q) => !isPicked(q));
+      if (fresh.length) picked.value = picked.value.concat(fresh);
       const n = picked.value.length - before;
       ok(n ? `已加入 ${n} 道` : '本页都已在卷子里了');
     }
@@ -295,7 +299,7 @@ export default {
     /** 完成：勾的题一次性进卷子。已经在卷子里的跳过（不重复加）。 */
     function finishBatch() {
       const list = checkedList.value.filter(q => !isPicked(q));
-      list.forEach(add);
+      if (list.length) picked.value = picked.value.concat(list);
       checked.value = {};
       ok(list.length ? `已把 ${list.length} 道题加入卷子` : '勾的题都已经在卷子里了');
     }
@@ -355,6 +359,9 @@ export default {
       if (noAns) return '没有答案';
       return '';
     }
+
+    /** 卷子里还差东西的题数 —— 右栏「N 题 · M 题待补」与底栏用。缺答案要在导出前就被看见。 */
+    const gapCount = computed(() => picked.value.filter((q) => !!gapOf(q)).length);
 
     const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE)));
     const pageNo = computed(() => Math.floor(offset.value / PAGE) + 1);
@@ -449,6 +456,7 @@ export default {
       shownKpGroups, kpHintWhenEmpty,
       checked, checkedCount, isChecked, toggleCheck, clearChecked, checkPage, finishBatch,
       preview, showPreview, closePreview, removeFromPreview, fixUrl, gapOf,
+      offset, gapCount,
     };
   },
   template: `
@@ -458,8 +466,8 @@ export default {
       <span class="sub">从题库筛题、排好顺序，导出 HTML / Word / PDF</span>
     </div>
 
-    <div class="grid" style="grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr)">
-      <div>
+    <div class="grid papers-grid" style="grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr)">
+      <div class="papers-left">
         <div class="card">
           <h2>筛选</h2>
           <div class="row" style="align-items:flex-start">
@@ -565,28 +573,25 @@ export default {
         </div>
 
         <div class="card">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-            <h2 style="margin:0">题库结果</h2>
-            <span class="tag">共 {{ total }} 题</span>
-            <div style="flex:1"></div>
+          <h2>题库结果<span class="tag">{{ total }} 题</span><span class="spacer"></span>
             <button class="btn sm" :disabled="!rows.length" @click="checkPage">勾选本页</button>
             <button class="btn sm ghost" :disabled="!rows.length" @click="addPage">本页全部加入</button>
-          </div>
+          </h2>
           <!-- 批量选题：勾几个 → 完成 → 一起进卷子（翻页后勾选还在） -->
-          <div v-if="checkedCount"
-               style="display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 12px;
-                      background:var(--primary-weak,#eef4ff);border-radius:8px">
+          <div v-if="checkedCount" class="batchbar">
             <span>已勾 <b>{{ checkedCount }}</b> 题</span>
-            <div style="flex:1"></div>
+            <span class="cb-note">翻页后勾选还在</span>
+            <span class="spacer"></span>
             <button class="btn sm primary" @click="finishBatch">完成（加入卷子）</button>
             <button class="btn sm ghost" @click="clearChecked">取消勾选</button>
           </div>
           <div v-if="!rows.length" class="empty">没有符合条件的题目</div>
-          <div v-for="q in rows" :key="q.id" class="lesson-row">
+          <div v-for="(q, qi) in rows" :key="q.id" class="lesson-row qrow">
             <input type="checkbox" :checked="isChecked(q)" :disabled="isPicked(q)"
                    @change="toggleCheck(q)" style="margin-top:3px;flex:none;width:16px;height:16px"
                    :title="isPicked(q) ? '已经在卷子里了' : '勾上，最后一起加入'">
-            <div style="flex:1;min-width:0">
+            <span class="qno">{{ offset + qi + 1 }}</span>
+            <div class="qrow-body">
               <!-- 题干走渲染管线（见 setup 里 renderRich 的注释）：老师要看的是排好版的
                    公式，不是 $…$ 原文。容器里**不能**再放 Vue 插值 —— KaTeX 会把
                    文本节点换掉。
@@ -604,145 +609,154 @@ export default {
                 <div class="small muted" style="margin-top:4px">{{ imageNote(q, opts.render_mode) }}</div>
               </template>
               <div v-else class="muted small">{{ NO_STEM_NOTE }}</div>
-              <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap">
-                <span class="tag blue">{{ q.qtype }}</span>
-                <span class="tag">{{ q.difficulty }}</span>
-                <span v-for="t in (q.tags || [])" :key="'tag' + t" class="tag">🏷 {{ t }}</span>
-                <span v-if="q.image" class="tag green">有图</span>
-                <span v-if="q.answer || q.answer_image" class="tag">有答案</span>
-                <span v-if="q.usage_count" class="tag orange">用过 {{ q.usage_count }} 次</span>
+              <div class="qmeta">
+                <span class="qm qm-type">{{ q.qtype }}</span>
+                <span class="qm">{{ q.difficulty }}</span>
+                <span v-for="t in (q.tags || [])" :key="'tag' + t" class="qm">#{{ t }}</span>
+                <span v-if="q.image" class="qm">有图</span>
+                <span v-if="q.usage_count" class="qm">用过 {{ q.usage_count }} 次</span>
                 <!-- 缺题干/缺答案是选题阶段最该看见的两件事：印出来才发现就晚了 -->
                 <span v-if="gapOf(q)" class="tag red">{{ gapOf(q) }}</span>
               </div>
             </div>
-            <button class="btn sm ghost" @click="showPreview(q)" title="看完整题干和答案解析">看</button>
-            <a class="btn sm ghost" :href="fixUrl(q)" target="_blank" rel="noopener"
-               :title="gapOf(q) ? '去录题页修这道题（缺' + gapOf(q) + '）' : '去录题页修这道题'">修</a>
-            <button class="btn sm" :disabled="isPicked(q)" @click="add(q)">
-              {{ isPicked(q) ? '已加入' : '加入' }}
-            </button>
+            <span class="qacts">
+              <button class="btn ghost sm" @click="showPreview(q)" title="看完整题干和答案解析">看</button>
+              <a class="btn ghost sm" :href="fixUrl(q)" target="_blank" rel="noopener"
+                 :title="gapOf(q) ? '去录题页修这道题（缺' + gapOf(q) + '）' : '去录题页修这道题'">修</a>
+              <button class="btn sm" :class="{ on: isPicked(q) }" :disabled="isPicked(q)" @click="add(q)">
+                {{ isPicked(q) ? '已加入' : '加入' }}
+              </button>
+            </span>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
-            <button class="btn sm" :disabled="pageNo <= 1" @click="prev">上一页</button>
+          <div class="pager">
+            <button class="btn sm ghost" :disabled="pageNo <= 1" @click="prev">← 上一页</button>
             <span class="muted">第 {{ pageNo }} / {{ pageCount }} 页</span>
-            <button class="btn sm" :disabled="pageNo >= pageCount" @click="next">下一页</button>
+            <button class="btn sm ghost" :disabled="pageNo >= pageCount" @click="next">下一页 →</button>
           </div>
         </div>
       </div>
 
-      <div>
-        <div class="card">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
-            <h2 style="margin:0">已选</h2>
-            <span class="tag blue">{{ picked.length }} 题</span>
-            <div style="flex:1"></div>
+      <div class="papers-right">
+        <div class="card picked-blk">
+          <h2>已选<span class="tag blue">{{ picked.length }} 题</span><span class="spacer"></span>
             <button class="btn sm ghost" :disabled="!picked.length" @click="clearPicked">清空</button>
+          </h2>
+
+          <div class="picked-meta">
+            <div class="pm-row">
+              <label>卷名</label>
+              <input type="text" v-model="title" class="pm-title" placeholder="给这份卷子起个名字">
+            </div>
+
+            <div class="pm-row">
+              <label>卷种样式</label>
+              <select v-model="templateId">
+                <option value="">默认样式（不套模板）</option>
+                <option v-for="t in templates" :key="t.id" :value="t.id">
+                  {{ t.name }}{{ t.is_builtin ? '' : '（自定义）' }}
+                </option>
+              </select>
+              <p v-if="currentTemplate" class="pm-note">
+                <template v-if="currentTemplate.paper.subtitle">{{ currentTemplate.paper.subtitle }}<br></template>
+                <template v-if="currentTemplate.paper.exam_note">{{ currentTemplate.paper.exam_note }}<br></template>
+                <template v-if="currentTemplate.sections.length">分 {{ currentTemplate.sections.length }} 个区：{{
+                  currentTemplate.sections.map(s => s.title).join(' / ') }}</template>
+                <template v-if="currentTemplate.sample">示例：{{ currentTemplate.sample }}</template>
+              </p>
+            </div>
+
+            <div class="pm-two">
+              <div class="pm-row">
+                <label>题目呈现</label>
+                <div class="chips">
+                  <span class="chip" :class="{ on: opts.render_mode === 'auto' }"
+                        @click="opts.render_mode = 'auto'"
+                        title="按每道题自己存的偏好走">自动</span>
+                  <span class="chip" :class="{ on: opts.render_mode === 'text' }"
+                        @click="opts.render_mode = 'text'"
+                        title="整卷都印识别出来的文本">全文本</span>
+                  <span class="chip" :class="{ on: opts.render_mode === 'image' }"
+                        @click="opts.render_mode = 'image'"
+                        title="整卷都印原貌截图">全图片</span>
+                </div>
+              </div>
+              <div class="pm-row">
+                <label>版本</label>
+                <div class="chips">
+                  <span class="chip" :class="{ on: !opts.show_answer }"
+                        @click="setVersion(false)"
+                        title="给学生的那份：答案一个字都不会写进文件">学生版</span>
+                  <span class="chip" :class="{ on: opts.show_answer }"
+                        @click="setVersion(true)"
+                        title="你自己用的那份：末尾附参考答案">教师版</span>
+                </div>
+              </div>
+            </div>
+            <p class="pm-note">{{ renderModeHint }}</p>
+
+            <div class="pm-row">
+              <label>其它</label>
+              <div class="chips">
+                <span class="chip" :class="{ on: opts.show_analysis, off: !opts.show_answer }"
+                      :style="opts.show_answer ? '' : 'opacity:.4'"
+                      @click="opts.show_answer && (opts.show_analysis = !opts.show_analysis)"
+                      title="教师版才有解析；学生版连答案都不写">答案带解析</span>
+                <span class="chip" :class="{ on: opts.show_tags }"
+                      @click="opts.show_tags = !opts.show_tags">标注题型·难度·标签</span>
+                <span class="chip" :class="{ on: opts.show_meta }"
+                      @click="opts.show_meta = !opts.show_meta">留姓名日期栏</span>
+              </div>
+            </div>
           </div>
 
-          <div class="field">
-            <label>卷名</label>
-            <input type="text" v-model="title">
-          </div>
-
-          <div class="field">
-            <label>卷种样式</label>
-            <select v-model="templateId">
-              <option value="">默认样式（不套模板）</option>
-              <option v-for="t in templates" :key="t.id" :value="t.id">
-                {{ t.name }}{{ t.is_builtin ? '' : '（自定义）' }}
-              </option>
-            </select>
-            <p v-if="currentTemplate" class="muted"
-               style="font-size:12px;margin:6px 0 0;line-height:1.6">
-              <template v-if="currentTemplate.paper.subtitle">{{ currentTemplate.paper.subtitle }}<br></template>
-              <template v-if="currentTemplate.paper.exam_note">{{ currentTemplate.paper.exam_note }}<br></template>
-              <template v-if="currentTemplate.sections.length">分 {{ currentTemplate.sections.length }} 个区：{{
-                currentTemplate.sections.map(s => s.title).join(' / ') }}</template>
-              <template v-if="currentTemplate.sample">示例：{{ currentTemplate.sample }}</template>
+          <details class="pm-help">
+            <summary>说明：卷种样式 / 预览 / Word·PDF 的差别</summary>
+            <p class="pm-note">
+              文件名会带版本（<code>…_学生版.pdf</code> / <code>…_教师版.pdf</code>）——
+              两份同名文件是「把教师版发给学生」的头号原因。<br>
+              <b>卷种样式</b>决定抬头、字号、页边距、题号形态，以及按题型/难度分区
+              （高考的「一、选择题」、DSE 的「Section A(1)」）——同一批题换个样式就是另一份卷子。<br>
+              「预览 / 打印」出的是 HTML：公式在浏览器里渲染好，Ctrl+P 直接存成 PDF。<br>
+              Word / PDF 由服务端排版，<b>公式会显示成 $…$ 原文</b>（服务端没有 LaTeX 引擎）。
             </p>
-          </div>
+          </details>
 
-          <div class="field">
-            <label>题目呈现</label>
-            <div class="chips">
-              <span class="chip" :class="{ on: opts.render_mode === 'auto' }"
-                    @click="opts.render_mode = 'auto'"
-                    title="按每道题自己存的偏好走">自动（按每题）</span>
-              <span class="chip" :class="{ on: opts.render_mode === 'text' }"
-                    @click="opts.render_mode = 'text'"
-                    title="整卷都印识别出来的文本">全部用文本</span>
-              <span class="chip" :class="{ on: opts.render_mode === 'image' }"
-                    @click="opts.render_mode = 'image'"
-                    title="整卷都印原貌截图">全部用图片</span>
+          <div class="picked-list">
+            <div v-for="(q, i) in picked" :key="q.id" class="lesson-row pk">
+              <span class="pk-no">{{ i + 1 }}</span>
+              <div class="pk-body">
+                <template v-if="formOf(q) === 'text'">
+                  <div class="q-rich q-rich-sm" :ref="(el) => setRichEl('pick:' + q.id, el)"></div>
+                </template>
+                <a v-else-if="formOf(q) === 'image'" class="q-thumb-link"
+                   :href="stemImage(q)" target="_blank" rel="noopener" title="点开看原图">
+                  <img class="q-thumb q-thumb-sm" :src="stemImage(q)" alt="题目原貌图"
+                       loading="lazy" decoding="async">
+                </a>
+                <div v-else class="muted small">{{ NO_STEM_NOTE }}</div>
+                <div v-if="gapOf(q)" class="pk-gap">
+                  <i></i><span>{{ gapOf(q) }}</span>
+                  <a :href="fixUrl(q)" target="_blank" rel="noopener">去录题页补</a>
+                </div>
+              </div>
+              <span class="qacts">
+                <button class="btn ghost sm" @click="showPreview(q)" title="看完整题干和答案解析">看</button>
+                <button class="btn ghost sm" :disabled="i === 0" @click="move(i, -1)" title="上移">↑</button>
+                <button class="btn ghost sm" :disabled="i === picked.length - 1" @click="move(i, 1)" title="下移">↓</button>
+                <button class="btn ghost sm danger" @click="remove(q.id)" title="移出卷子">✕</button>
+              </span>
             </div>
-            <p class="muted" style="font-size:12px;line-height:1.6;margin:6px 0 0">
-              {{ renderModeHint }}
-            </p>
+            <div v-if="!picked.length" class="empty">还没有选题</div>
           </div>
 
-          <div class="field">
-            <label>版本</label>
-            <div class="chips">
-              <span class="chip" :class="{ on: !opts.show_answer }"
-                    @click="setVersion(false)"
-                    title="给学生的那份：答案一个字都不会写进文件">学生版（不含答案）</span>
-              <span class="chip" :class="{ on: opts.show_answer }"
-                    @click="setVersion(true)"
-                    title="你自己用的那份：末尾附参考答案">教师版（含答案）</span>
-            </div>
-          </div>
-
-          <div class="field">
-            <label>其它</label>
-            <div class="chips">
-              <span class="chip" :class="{ on: opts.show_analysis, off: !opts.show_answer }"
-                    :style="opts.show_answer ? '' : 'opacity:.4'"
-                    @click="opts.show_answer && (opts.show_analysis = !opts.show_analysis)"
-                    title="教师版才有解析；学生版连答案都不写">答案带解析</span>
-              <span class="chip" :class="{ on: opts.show_tags }"
-                    @click="opts.show_tags = !opts.show_tags">标注题型·难度·标签</span>
-              <span class="chip" :class="{ on: opts.show_meta }"
-                    @click="opts.show_meta = !opts.show_meta">留姓名日期栏</span>
-            </div>
-          </div>
-
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-            <button class="btn primary" :disabled="!picked.length" @click="open('html')"
-                    :title="opts.show_answer ? '含答案' : '不含答案'">
-              预览 / 打印{{ opts.show_answer ? '（教师版）' : '（学生版）' }}
-            </button>
-            <button class="btn" :disabled="!picked.length" @click="open('docx')">下载 Word</button>
-            <button class="btn" :disabled="!picked.length" @click="open('pdf')">下载 PDF</button>
-          </div>
-          <p class="muted" style="font-size:12px;line-height:1.6;margin:0 0 12px">
-            文件名会带版本（<code>…_学生版.pdf</code> / <code>…_教师版.pdf</code>）——
-            两份同名文件是「把教师版发给学生」的头号原因。<br>
-            <b>卷种样式</b>决定抬头、字号、页边距、题号形态，以及按题型/难度分区
-            （高考的「一、选择题」、DSE 的「Section A(1)」）——同一批题换个样式就是另一份卷子。<br>
-            「预览 / 打印」出的是 HTML：公式在浏览器里渲染好，Ctrl+P 直接存成 PDF。<br>
-            Word / PDF 由服务端排版，<b>公式会显示成 $…$ 原文</b>（服务端没有 LaTeX 引擎）。
-          </p>
-
-          <div v-if="!picked.length" class="empty">还没有选题</div>
-          <div v-for="(q, i) in picked" :key="q.id" class="lesson-row">
-            <span class="muted" style="width:20px;flex:none">{{ i + 1 }}</span>
-            <div style="flex:1;min-width:0">
-              <template v-if="formOf(q) === 'text'">
-                <div class="q-rich q-rich-sm" :ref="(el) => setRichEl('pick:' + q.id, el)"></div>
-              </template>
-              <a v-else-if="formOf(q) === 'image'" class="q-thumb-link"
-                 :href="stemImage(q)" target="_blank" rel="noopener" title="点开看原图">
-                <img class="q-thumb q-thumb-sm" :src="stemImage(q)" alt="题目原貌图"
-                     loading="lazy" decoding="async">
-              </a>
-              <div v-else class="muted small">{{ NO_STEM_NOTE }}</div>
-              <div v-if="gapOf(q)" class="small"
-                   style="margin-top:4px;color:#b45309">{{ gapOf(q) }} —— 点「看」进去，或「修」去补</div>
-            </div>
-            <button class="btn sm ghost" @click="showPreview(q)" title="看完整题干和答案解析">看</button>
-            <button class="btn sm ghost" :disabled="i === 0" @click="move(i, -1)">↑</button>
-            <button class="btn sm ghost" :disabled="i === picked.length - 1" @click="move(i, 1)">↓</button>
-            <button class="btn sm ghost" @click="remove(q.id)">✕</button>
+          <!-- 卡片底常驻：卷子几题、差几题、直接导出，翻题库时不用滚回来 -->
+          <div class="count-bar">
+            <span class="cb-count">{{ picked.length }} 题<template v-if="gapCount"> · <em>{{ gapCount }} 题待补</em></template></span>
+            <span class="spacer"></span>
+            <button class="btn ghost sm" :disabled="!picked.length" @click="clearPicked">清空</button>
+            <button class="btn ghost sm" :disabled="!picked.length" @click="open('docx')">Word</button>
+            <button class="btn ghost sm" :disabled="!picked.length" @click="open('pdf')">PDF</button>
+            <button class="btn primary sm" :disabled="!picked.length" @click="open('html')">预览</button>
           </div>
         </div>
       </div>
