@@ -167,6 +167,10 @@ let LAST_MARK_ID = 900;
 let FAIL_RUN_ONCE = false;
 /** 下一回存档故意失败一次 —— 验「失败要说人话 + 按钮要归位」。 */
 let FAIL_ARCHIVE = false;
+/** 确认弹框（ElMessageBox.prompt）的桩状态：记下问过什么、返回什么 / 是否点了取消。 */
+const PROMPTS = [];
+let PROMPT_CANCEL = false;
+let PROMPT_VALUE = '核对过了';
 /* ---- 判定依据那一节的桩状态 ----
  * 用**可变**的 status / answer_mode 而不是写死 'reviewing'：
  * 判定依据只在「还没批出结果」时能改（与后端 `_assert_setup_editable` 同一个判据），
@@ -316,6 +320,15 @@ function makeFetch() {
       LAST_DETAIL.status = 'reviewing';
       LAST_DETAIL.error = '已手动终止：只批了 1/3 页，已批的可以照常复核';
       return reply({ ok: true, gid: 7 });
+    }
+    /* 确认（与真后端同口径）：只有「待复核」能确认，确认后状态到 done。 */
+    if (u === '/api/homework-grades/7/confirm' && method === 'POST') {
+      if (LAST_DETAIL.status !== 'reviewing') {
+        return reply({ detail: '还没批完，现在不能确认' }, 409);
+      }
+      LAST_DETAIL.status = 'done';
+      LAST_DETAIL.reviewed_at = '2026-10-19T12:00:00';
+      return reply(LAST_DETAIL);
     }
     if (u === '/api/homework-grades/7/run' && method === 'POST') {
       if (FAIL_RUN_ONCE) { FAIL_RUN_ONCE = false; return reply({ detail: 'AI 服务 502' }, 502); }
@@ -649,6 +662,13 @@ async function main() {
     W.ElementPlus.ElMessageBox.confirm = async function (msg, title, opt) {
       CONFIRMS.push({ msg: String(msg), title: String(title || ''), opt: opt || {} });
       return true;
+    };
+    /* 「确认」那个带备注的弹框（ElMessageBox.prompt）。取消用 reject 表示 —— 与
+       产品里 Element Plus 的约定一致。 */
+    W.ElementPlus.ElMessageBox.prompt = async function (msg, title, opt) {
+      PROMPTS.push({ msg: String(msg), title: String(title || ''), opt: opt || {} });
+      if (PROMPT_CANCEL) throw new Error('cancel');
+      return { value: PROMPT_VALUE };
     };
   }
   /* ★ 手写标注层是**动态 import** 的 ES 模块。jsdom 的 vm 上下文不支持它，
@@ -2676,6 +2696,95 @@ async function main() {
     !!D.querySelector('.side-card .el-tabs') && !!D.querySelector('.side-card .side-foot'), '');
   check('★ 顶栏 全屏 / 收右栏 两个按钮还在（别改名，test_homework_batches 按文案找）',
     ['⛶ 全屏', '◨ 收起右栏'].filter((t) => html.indexOf(t) >= 0).length, 2);
+
+  /* ============ 26. 顶栏补齐旧批改台那排动作（2027-01-01 用户：
+     「新工作台这里没有的功能也要有」）============
+     旧批改台顶栏：全屏 / 收起右栏 / 保存 / 开始批改 / 确认 / 导出 PDF / 本页图 /
+     导出到作业存档。新工作台原来只有前三个 + 新建，其余要么藏在右栏（一收右栏
+     就全不见），要么整个页面都没有（确认 —— 文案让人「点右边确认」，按钮不存在）。
+     守三件事：
+       ① 这些动作都在**顶栏**里（收右栏不影响）
+       ② 「确认」接通 /confirm：只有待复核能点、要问一句备注、取消就是不发
+       ③ 「本页图」是单页 PNG，URL 带 page */
+  vm.g = Object.assign({}, vm.g, { status: 'reviewing', total: 3, done: 3 });
+  LAST_DETAIL.status = 'reviewing';    // 桩的 /confirm 读的是 LAST_DETAIL（服务端那份）
+  await sleep(80);
+  const tb = D.querySelector('.topbar');
+  const tbBtn = (label) => tb ? Array.from(tb.querySelectorAll('.el-button'))
+    .filter((b) => b.textContent.replace(/\s+/g, ' ').trim() === label)[0] : null;
+  ['⛶ 全屏', '◨ 收起右栏', '保存', '确认', '导出 PDF', '本页图', '导出到作业存档']
+    .forEach((t) => checkTrue('★ 顶栏有「' + t + '」', !!tbBtn(t),
+      tb ? Array.from(tb.querySelectorAll('.el-button')).map((b) => b.textContent.trim()).join(' | ') : '没顶栏'));
+  checkTrue('★ 顶栏有「开始批改 / 重新批改」',
+    !!tb && Array.from(tb.querySelectorAll('.el-button'))
+      .some((b) => /开始批改|重新批改/.test(b.textContent)), '');
+  checkTrue('★ 开始批改 / 终止 从右栏头搬走了（不从右栏再摆一份 —— 终止全页只能有一个）',
+    !D.querySelector('.col-right .side-head .el-button'), '');
+
+  /* ---- 确认 ---- */
+  const confirmBtnEl = () => Array.from(tb.querySelectorAll('.el-button'))
+    .filter((b) => b.textContent.replace(/\s+/g, ' ').trim() === '确认')[0];
+  const nConfirm = () => CALLS.filter((c) => /\/confirm$/.test(c.url)).length;
+  const confBefore = nConfirm();
+  checkTrue('★ 待复核 → 「确认」可点',
+    !!confirmBtnEl() && !/is-disabled/.test(confirmBtnEl().className),
+    confirmBtnEl() ? confirmBtnEl().className : '没按钮');
+
+  /* 弹框点取消 → 一个字都不发 */
+  PROMPT_CANCEL = true;
+  const nPrompt0 = PROMPTS.length;
+  await vm.confirmGrade();
+  await sleep(80);
+  check('★ 确认前问了一句（可写备注）', PROMPTS.length, nPrompt0 + 1);
+  check('★★ 弹框点取消 → 不发 /confirm', nConfirm(), confBefore);
+  check('★★ 取消之后确认按钮没有卡在 loading', vm.confirming, false);
+  PROMPT_CANCEL = false;
+
+  /* 点确认 → POST /confirm（带备注）→ 状态到 done */
+  PROMPT_VALUE = '核对过了';
+  MSGS.length = 0;
+  await vm.confirmGrade();
+  await sleep(150);
+  const confCall = CALLS.filter((c) => /\/confirm$/.test(c.url) && c.method === 'POST').pop();
+  checkTrue('★★ 确认 → POST /confirm', !!confCall, JSON.stringify(CALLS.slice(-3)));
+  check('★★ 备注跟着带上去了', confCall && confCall.body && confCall.body.note, '核对过了');
+  check('★★ 确认后状态变「已确认」', vm.g.status, 'done');
+  checkTrue('★★ 确认成功给一句反馈', /已确认/.test((MSGS[MSGS.length - 1] || {}).text || ''),
+    (MSGS[MSGS.length - 1] || {}).text);
+  await sleep(40);
+  checkTrue('★ 确认后按钮变灰（已确认不再能点）',
+    /is-disabled/.test(confirmBtnEl().className), confirmBtnEl().className);
+
+  /* 没批完（queued / running）→ 按钮禁用、方法也不发请求 */
+  vm.g = Object.assign({}, vm.g, { status: 'queued' });
+  await sleep(60);
+  checkTrue('★★ 没批完 → 「确认」按钮禁用（不能确认半成品）',
+    /is-disabled/.test(confirmBtnEl().className), confirmBtnEl().className);
+  const confBefore2 = nConfirm();
+  await vm.confirmGrade();
+  await sleep(60);
+  check('★★ 没批完直接调 confirmGrade → 不发 /confirm', nConfirm(), confBefore2);
+
+  /* ---- 本页图（单页 PNG 要带 page；jsdom 量不到滚动位置 → 退回 imgPage） ---- */
+  vm.g = Object.assign({}, vm.g, { status: 'reviewing', total: 3 });
+  const pngClicked = [];
+  const origCreateA2 = D.createElement.bind(D);
+  D.createElement = (tag) => {
+    const el = origCreateA2(tag);
+    if (String(tag).toLowerCase() === 'a') {
+      const origClick = el.click.bind(el);
+      el.click = () => { pngClicked.push(String(el.getAttribute('href'))); return origClick(); };
+    }
+    return el;
+  };
+  vm.imgPage = 2;
+  await vm.exportFile('png');
+  await sleep(200);
+  D.createElement = origCreateA2;
+  check('★★ 「本页图」→ 单页 PNG，URL 带 page=',
+    pngClicked[pngClicked.length - 1] || '', '/api/homework-grades/7/export?fmt=png&page=2');
+  await sleep(1300);
+  check('★★ 导出完 exporting 归位（不会一直写着「导出中…」）', vm.exporting, false);
 
   console.log('\n共 ' + total + ' 项，失败 ' + fails.length + ' 项');
   if (fails.length) {

@@ -985,6 +985,12 @@
   </el-dialog>
 
   <!-- ===================== 顶栏 ===================== -->
+  <!-- ★ 批改动作一整排（2027-01-01 用户：「新工作台这里没有的功能也要有」）：
+       与旧批改台顶栏同一套 —— 全屏 / 收起右栏 / 保存 / 开始批改 / 终止 / 确认 /
+       导出 PDF / 本页图 / 导出到作业存档。
+       ⚠️ 以前「开始批改 / 导出 PDF / 导出到作业存档」藏在右栏（side-card）里，
+          一收右栏就全不见了 —— 收右栏是为了把卷面放大，不该把功能一起收走；
+          「确认」则整个页面都没有（文案让人点右边「确认」，按钮却不存在）。 -->
   <div class="topbar">
     <!-- ★ 「返回」只有一个，目标由**入口来源**决定（学生信息/旧版批改台 → 那个学生页；
          主控制台 → 今日工作台）。口径见 src/backTarget.js。 -->
@@ -994,6 +1000,14 @@
        title="旧版批改台的同一份（AI 判对错 + 逐题核对）">旧版批改台</a>
     <h1>批改工作台</h1>
     <div style="flex:1"></div>
+    <!-- ★ 页内新建。老师的动线是「拿到照片就想批」，多跳一层就断在这儿了。 -->
+    <el-button size="small" type="primary" plain @click="openNew">＋ 新建批改</el-button>
+    <el-select v-if="grades.length" v-model="gid" placeholder="选择一份作业" style="width: 220px"
+               filterable @change="loadGrade">
+      <el-option v-for="x in grades" :key="x.id" :value="x.id"
+                 :label="optLabel(x)"></el-option>
+    </el-select>
+    <span v-if="!grades.length && !newOpen" class="muted-hint">还没有批改记录 —— 点「＋ 新建批改」直接传照片</span>
     <!-- 全屏 / 收右栏：老师最常用批改台，卷面要能放大；右栏按需收起，
          状态记在 localStorage，下次打开保持。 -->
     <el-button size="small" plain @click="toggleFullscreen"
@@ -1004,25 +1018,52 @@
                :title="rightCollapsed ? '展开右侧栏' : '收起右侧栏（卷面更宽）'">
       {{ rightCollapsed ? '◧ 展开右栏' : '◨ 收起右栏' }}
     </el-button>
-    <!-- ★ 页内新建。老师的动线是「拿到照片就想批」，多跳一层就断在这儿了。 -->
-    <el-button size="small" type="primary" plain @click="openNew">＋ 新建批改</el-button>
-    <el-select v-if="grades.length" v-model="gid" placeholder="选择一份作业" style="width: 280px"
-               filterable @change="loadGrade">
-      <el-option v-for="x in grades" :key="x.id" :value="x.id"
-                 :label="optLabel(x)"></el-option>
-    </el-select>
-    <span v-if="!grades.length && !newOpen" class="muted-hint">还没有批改记录 —— 点「＋ 新建批改」直接传照片</span>
     <!-- ★ 保存（Ctrl+S）：补发本机草稿 + 明确回答「存住没有」。
-         方案 B 起放到顶栏右侧（主操作只留一个，滚动时也一直在）；
-         每半小时自动存一次（AUTO_SAVE_MS）的入口没变。 -->
+         每半小时自动存一次（AUTO_SAVE_MS）的入口没变。
+         ⚠️ title 必须以「保存这份批改」开头 —— test_grade_resume_browser 按它找按钮。 -->
     <span class="save-state" :class="{ warn: pendingMarkCount || dirty, ok: !pendingMarkCount && !dirty && savedAt }">
       <template v-if="pendingMarkCount">● 未保存 {{ pendingMarkCount }} 笔</template>
       <template v-else-if="dirty">● 分割改动未保存</template>
       <template v-else-if="savedAt">已保存 {{ savedAt }}</template>
       <template v-else>已保存</template>
     </span>
-    <el-button size="small" type="primary" :loading="saving" :disabled="!gid" @click="saveNow"
-               :title="'保存这份批改（Ctrl+S）· 每半小时也会自动存一次'">💾 保存</el-button>
+    <el-button size="small" plain :loading="saving" :disabled="!gid" @click="saveNow"
+               :title="'保存这份批改（Ctrl+S）· 每半小时也会自动存一次'">保存</el-button>
+    <!-- 开始批改（旧图里就在保存右边）。跑批中换成「终止」——
+         ⚠️ 终止全页只能有**一个**按钮（检查按 exact 文案数个数），别再往右栏放一个。 -->
+    <el-button v-if="g" size="small" plain :loading="submitting" :disabled="running"
+               @click="runGrade"
+               :title="running ? '正在批改…' : (dirty ? '先保存当前分割，再开始批改' : '开始批改这份作业')">
+      {{ runLabel }}
+    </el-button>
+    <el-button v-if="g && running" size="small" type="danger" plain
+               :loading="canceling" @click="cancelGrade"
+               title="停在这里。已经批完的页会保留，没批的页就不批了">终止</el-button>
+    <!-- 确认：只有「待复核」才能确认（没批完就确认 = 确认一份半成品）。 -->
+    <el-button v-if="g" size="small" type="primary" :loading="confirming"
+               :disabled="g.status !== 'reviewing' || confirming" @click="confirmGrade"
+               :title="g.status === 'reviewing' ? '确认后这份批改才会进统计口径' : '批完（待复核）才能确认'">
+      {{ confirming ? '确认中…' : '确认' }}
+    </el-button>
+    <!-- 导出**带批改痕迹的副本**（下载到电脑，发家长用）。原件一个字不动。 -->
+    <el-button v-if="g" size="small" plain :disabled="!!exporting || !g.total"
+               @click="exportFile('pdf')"
+               :title="g.total ? '导出整份（带批改痕迹，原件不动）' : '页图还没渲染，先点开始批改'">
+      {{ exporting === 'pdf' ? '导出中…' : '导出 PDF' }}
+    </el-button>
+    <el-button v-if="g" size="small" plain :disabled="!!exporting || !g.total"
+               @click="exportFile('png')"
+               title="只导出当前这一页（PNG）">
+      {{ exporting === 'png' ? '导出中…' : '本页图' }}
+    </el-button>
+    <!-- ★ 导出到作业存档：存进 `students/<学生>/<日期>/批改/`（留在库里回看用）。
+         ⚠️ 先冲本机笔迹再导出（archiveGrade 里 await this.flushPending()）。
+         ⚠️ 检查按 v-if="g" / :loading="archiving" / 文案 三个特征在这个标签里找它，别拆。 -->
+    <el-button v-if="g" size="small" plain :loading="archiving"
+               :disabled="!!archiving || !g.total" @click="archiveGrade"
+               :title="g.total ? '存进这个学生的资料（带笔迹的 PDF），以后在学生资料里能回看' : '页图还没渲染，先点开始批改'">
+      {{ archiving ? '存档中…' : '导出到作业存档' }}
+    </el-button>
   </div>
 
   <div class="main">
@@ -1219,14 +1260,7 @@
             <p class="panel-title side-title">🤖 AI 批改</p>
             <el-tag v-if="g" size="small" :type="statusType(g.status)">{{ statusLabel(g.status) }}</el-tag>
             <div class="spacer"></div>
-            <el-button v-if="g" size="small" type="primary" :loading="submitting"
-                       :disabled="running" @click="runGrade">
-              {{ runLabel }}
-            </el-button>
-            <!-- ★ 终止。只在「跑批中」出现 —— 其他时候摆一个点不动的按钮只是噪音。
-                 点了之后后端不是立刻停（在跑的 AI 调用掐不断），所以给一句「正在收尾」。 -->
-            <el-button v-if="g && running" size="small" type="danger" plain
-                       :loading="canceling" @click="cancelGrade">终止</el-button>
+            <!-- 开始批改 / 终止 都在顶栏那排（与旧批改台同一套）；这里只留状态。 -->
           </div>
 
           <div class="side-scroll">
@@ -1571,16 +1605,11 @@
           </template>
           </div>
 
+          <!-- 导出 PDF / 本页图 / 导出到作业存档 都在顶栏那排：收起右栏也还在。 -->
           <div class="side-foot" v-if="g">
             <small class="muted-hint">原件不动</small>
             <div class="spacer"></div>
-            <!-- 导出**带批改痕迹的副本**（下载到电脑，发家长用）。原件一个字不动。 -->
-            <el-button v-if="g" size="small" text @click="exportFile('pdf')"
-                       title="整份导出成 PDF（笔迹烧在副本上，原件不动）">导出 PDF</el-button>
-            <!-- ★ 导出到作业存档：存进 `students/<学生>/<日期>/批改/`（留在库里回看用）。
-                 ⚠️ 先冲本机笔迹再导出（archiveGrade 里 await this.flushPending()）。 -->
-            <el-button v-if="g" size="small" text :loading="archiving" @click="archiveGrade"
-                       title="把这份批改存进这个学生的资料（带笔迹的 PDF）">导出到作业存档</el-button>
+            <small class="muted-hint">导出 / 存档在顶栏</small>
           </div>
         </section>
       </aside>
@@ -1887,7 +1916,7 @@ const app = createApp({
       dragTip: null,           // 拖分割线时的读数 { pno, di, y }
       dragFrom: null, dragOver: null,
       dirty: false,
-      busy: '', submitting: false,
+      busy: '', submitting: false, confirming: false,
       /* 「已请求终止、等后端收尾」。与 `submitting` 分开：前者是开批，后者是终止，
          混在一起会让「点终止」那一下loading 跑到「开始批改」按钮上。 */
       canceling: false,
@@ -2726,20 +2755,80 @@ const app = createApp({
     /** 导出**带批改痕迹的副本**。⚠️ 原件一个字不动 —— 学生真迹要留档。
      *  ⚠️ 导出前先把本机没传上去的补发一次：后端画的是库里的标注，
      *     老师刚画的还在队列里 → 不补就是「我刚画的没出现在 PDF 里」。 */
-    async exportFile(fmt) {
+    async exportFile(fmt, page) {
       if (!this.g || !this.g.total) {
         ElementPlus.ElMessage.warning('还没有页图 —— 先点一次「开始批改」才能导出');
         return;
       }
-      this.exporting = true;
+      this.exporting = fmt;
       try { await this.flushPending(); } catch (e) { /* 补发失败也照导，别把人堵死 */ }
       const a = document.createElement('a');
-      a.href = '/api/homework-grades/' + this.gid + '/export?fmt=' + encodeURIComponent(fmt);
+      /* 整份 PDF 只要 fmt；「本页图」（png）要带页号 —— 多页竖排没有"当前页"状态，
+         按卷面滚动位置取（见 currentPage），量不出来才退回最后点过的那页。 */
+      let href = '/api/homework-grades/' + this.gid + '/export?fmt=' + encodeURIComponent(fmt);
+      if (fmt === 'png') href += '&page=' + encodeURIComponent(page || this.currentPage());
+      a.href = href;
       a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => { this.exporting = false; }, 1200);
+    },
+    /** 「本页图」导出哪一页：多页竖排没有"当前页"这个状态 —— 取卷面滚动容器里
+     *  离视口顶最近、且露在视口里的那一页（data-page 是渲染时写上去的页号）。
+     *  jsdom / 还没布局时量不到 → 退回 imgPage（老师最后点过的那页，默认 1）。 */
+    currentPage() {
+      const box = this.$refs && this.$refs.scrollBox;
+      if (box && box.getBoundingClientRect) {
+        const br = box.getBoundingClientRect();
+        if (br.bottom > br.top) {
+          let best = 0, bestD = Infinity;
+          Array.from(box.querySelectorAll('.page-wrap')).forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.bottom <= br.top + 4 || r.top >= br.bottom) return;  // 没露出来
+            const d = Math.abs(r.top - br.top);
+            if (d < bestD) { bestD = d; best = num(el.getAttribute('data-page'), 0); }
+          });
+          if (best) return best;
+        }
+      }
+      return num(this.imgPage, 1);
+    },
+    /** ★ 确认这份批改：只有「待复核」能确认，确认后才进统计口径。
+     *  备注可留空 —— 与旧批改台同一个弹框口径，点取消就是没确认（什么都不发）。 */
+    async confirmGrade() {
+      if (!this.g || !this.gid || this.g.status !== 'reviewing' || this.confirming) return;
+      let note = '';
+      try {
+        const r = await ElementPlus.ElMessageBox.prompt(
+          '确认这份批改？（确认后才进统计口径）可以写一句备注，留空也行：',
+          '确认批改', {
+            confirmButtonText: '确认', cancelButtonText: '取消',
+            inputPlaceholder: '备注（可留空）', inputValue: '',
+          });
+        note = (r && r.value) || '';
+      } catch (e) { return; }          // 取消 / 关掉弹框 = 没确认
+      this.confirming = true;
+      try {
+        const d = await this.api('/api/homework-grades/' + this.gid + '/confirm', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note }),
+        });
+        /* ⚠️ 与 tick 同一个口径：只合并服务端字段，没保存的分割草稿（regions）留着 ——
+           确认不该顺手把老师刚画的线冲掉。 */
+        if (d && d.id) {
+          const keep = { regions: this.g.regions, skipped_pages: this.g.skipped_pages };
+          this.g = Object.assign({}, this.g, d, this.dirty ? keep : {});
+          this.$nextTick(() => this.paintAll());
+        } else {
+          await this.refreshDetail();
+        }
+        ElementPlus.ElMessage.success('已确认，这份批改算数了');
+      } catch (e) {
+        ElementPlus.ElMessage.error('确认失败：' + e.message);
+      } finally {
+        this.confirming = false;
+      }
     },
     /* ---- 本机草稿队列 ---- */
     setupDraft() {
@@ -3370,6 +3459,8 @@ const app = createApp({
       this.archiving = false;
       this.archivedRel = '';      // 上一份的「已存进…」不能留在这一份上
       this.saving = false;
+      this.confirming = false;
+      this.exporting = false;
       this.savedAt = '';          // 上一份的「已保存 11:45」不能留在这一份上
       /* 判定依据也要复位：上一份的失败列表留着，下一份会显示一堆
          「某某文件没传上去」—— 那是上一份的事。模式在 applyDetail 里跟服务端对齐。 */
