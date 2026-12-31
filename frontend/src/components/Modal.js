@@ -16,6 +16,10 @@ export default {
   props: {
     title: { type: String, default: '' },
     wide: { type: Boolean, default: false },
+    // 2026-12-31：右侧抽屉形态（写反馈这种「长表单 + 旁边要留着学生页信息」的场景）。
+    // 与居中弹窗共用同一套层级栈（stack / zIndex），二级弹窗永远压在它上面。
+    variant: { type: String, default: 'modal' },      // 'modal' | 'drawer'
+    eyebrow: { type: String, default: '' },
   },
   emits: ['close'],
   setup() {
@@ -27,7 +31,21 @@ export default {
     return { zIndex };
   },
   template: `
-  <div class="modal-mask" :style="'z-index:' + zIndex" @click.self="$emit('close')">
+  <div v-if="variant === 'drawer'" class="drawer-mask" :style="'z-index:' + zIndex" @click.self="$emit('close')">
+    <div class="drawer">
+      <div class="dw-head">
+        <div style="min-width:0">
+          <div class="eyebrow" v-if="eyebrow">{{ eyebrow }}</div>
+          <h3>{{ title }}</h3>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn ghost sm" @click="$emit('close')">关闭</button>
+      </div>
+      <div class="dw-body"><slot></slot></div>
+      <div class="dw-foot" v-if="$slots.foot"><slot name="foot"></slot></div>
+    </div>
+  </div>
+  <div v-else class="modal-mask" :style="'z-index:' + zIndex" @click.self="$emit('close')">
     <div class="modal" :style="wide ? 'max-width: 860px' : ''">
       <div class="modal-head">
         <h3>{{ title }}</h3>

@@ -660,7 +660,11 @@ export default {
              showExport, exporting, exportSource, exportMode, doExport, dirty, docUnsaved, saveAndStay };
   },
   template: `
-  <Modal :title="'课后反馈 · ' + lesson.student_name" @close="guardClose">
+  <!-- 2026-12-31 改版（B）：写反馈是长表单 → 用右侧抽屉，头脚固定只滚正文，
+       旁边还能看见学生页的信息；标题带节次与时长。字段与逻辑一个没动。 -->
+  <Modal variant="drawer" :title="'写反馈 · ' + lesson.student_name"
+         :eyebrow="'课后反馈 · ' + shortDate(lesson.start_at) + ' ' + hhmm(lesson.start_at) + (lesson.duration_min ? ' · ' + lesson.duration_min + ' 分钟' : '')"
+         @close="guardClose">
     <div class="small muted" style="margin:-6px 0 14px">
       {{ shortDate(lesson.start_at) }} {{ hhmm(lesson.start_at) }}
       <span v-if="lesson.topic"> · {{ lesson.topic }}</span>

@@ -359,6 +359,7 @@ export default {
         student_name: stu.value.name,
         start_at: item.lesson.start_at,
         topic: item.lesson.topic,
+        duration_min: item.lesson.duration_min,   // 抽屉抬头要显示「90 分钟」
       };
     }
 
@@ -842,16 +843,16 @@ export default {
 
             <div v-if="item.lesson.topic" style="margin-top:4px">本次内容：{{ item.lesson.topic }}</div>
 
-            <div v-if="item.feedback" class="card" style="margin-top:8px; padding:10px 12px; background:var(--panel-2)">
-              <div v-if="item.feedback.performance"><b class="small">课堂表现</b><div>{{ item.feedback.performance }}</div></div>
-              <div v-if="item.feedback.problems" style="margin-top:6px"><b class="small">存在问题</b><div>{{ item.feedback.problems }}</div></div>
-              <div v-if="item.feedback.homework" style="margin-top:6px"><b class="small">作业布置</b><div>{{ item.feedback.homework }}</div></div>
-              <div v-if="item.feedback.next_plan" style="margin-top:6px"><b class="small">下次安排</b><div>{{ item.feedback.next_plan }}</div></div>
+            <div v-if="item.feedback" class="fb-box">
+              <div v-if="item.feedback.performance" class="fb-sec"><b>课堂表现</b><div>{{ item.feedback.performance }}</div></div>
+              <div v-if="item.feedback.problems" class="fb-sec"><b>存在问题</b><div>{{ item.feedback.problems }}</div></div>
+              <div v-if="item.feedback.homework" class="fb-sec"><b>作业布置</b><div>{{ item.feedback.homework }}</div></div>
+              <div v-if="item.feedback.next_plan" class="fb-sec"><b>下次安排</b><div>{{ item.feedback.next_plan }}</div></div>
               <div v-if="item.ability && item.ability.length" class="chips" style="margin-top:8px">
                 <span v-for="a in item.ability" :key="a.dim_id" class="tag blue">{{ a.name }} {{ a.score }}</span>
               </div>
             </div>
-            <div v-else class="small" style="margin-top:6px; color:var(--warning)">尚未写反馈</div>
+            <div v-else class="not-written">尚未写反馈</div>
 
             <!-- 作业：跟反馈并列、**各自独立**；0043 起一节课可以有多份「本次作业」
                  （学生分批交），每份各自有状态/打分/备注，可单独改或删。

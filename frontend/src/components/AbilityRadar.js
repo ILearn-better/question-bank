@@ -73,21 +73,20 @@ export default {
       <span class="small">当前 {{ n }} 个，可在「设置」里增补维度</span>
     </div>
     <template v-else>
-      <svg :viewBox="'0 0 ' + size + ' ' + size" width="100%" :style="{ maxWidth: size + 'px', display: 'block', margin: '0 auto' }">
-        <polygon v-for="ring in rings" :key="'r' + ring.level"
-                 :points="ring.points" fill="none" stroke="#e4e7ec" stroke-width="1" />
-        <line v-for="(ax, i) in axes" :key="'a' + i"
-              :x1="cx" :y1="cy" :x2="ax.x2" :y2="ax.y2" stroke="#e4e7ec" stroke-width="1" />
-        <polygon v-if="hasPrevious" :points="previousPoints"
-                 fill="rgba(152,162,179,.18)" stroke="#98a2b3" stroke-width="1.2" stroke-dasharray="4 3" />
-        <polygon :points="latestPoints" fill="rgba(37,99,235,.16)" stroke="#2563eb" stroke-width="1.6" />
-        <text v-for="(lb, i) in labels" :key="'l' + i"
-              :x="lb.x" :y="lb.y" :text-anchor="lb.anchor" dominant-baseline="central"
-              font-size="12" fill="#5b6472">{{ lb.name }}</text>
-      </svg>
-      <div class="small muted" style="text-align:center; margin-top:6px">
-        <span style="color:#2563eb">■</span> 本次
-        <span v-if="hasPrevious" style="margin-left:10px; color:#98a2b3">▨ 上次</span>
+      <!-- 纸墨配色走 class（.radar-box 里定义），不再写死蓝灰 —— 换主题只改一处。 -->
+      <div class="radar-box">
+        <svg :viewBox="'0 0 ' + size + ' ' + size" width="100%" :style="{ maxWidth: size + 'px', display: 'block', margin: '0 auto' }">
+          <polygon v-for="ring in rings" :key="'r' + ring.level" class="rg" :points="ring.points" />
+          <line v-for="(ax, i) in axes" :key="'a' + i" class="ax" :x1="cx" :y1="cy" :x2="ax.x2" :y2="ax.y2" />
+          <polygon v-if="hasPrevious" :points="previousPoints" class="prev" />
+          <polygon :points="latestPoints" class="latest" />
+          <text v-for="(lb, i) in labels" :key="'l' + i"
+                :x="lb.x" :y="lb.y" :text-anchor="lb.anchor" dominant-baseline="central">{{ lb.name }}</text>
+        </svg>
+        <div class="radar-legend">
+          <span><i class="latest"></i>本次</span>
+          <span v-if="hasPrevious"><i class="prev"></i>上次</span>
+        </div>
       </div>
     </template>
   </div>`,
