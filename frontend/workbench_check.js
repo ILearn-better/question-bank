@@ -2643,6 +2643,40 @@ async function main() {
   checkTrue('★★ 页面内改写地址栏后 from / sid 还在',
     /from=student/.test(searchNow) && /sid=4/.test(searchNow), searchNow);
 
+  /* ============ 25. 方案 B · 纸面优先（2026-12-31 改版）============
+     观感改版最容易出的事是「功能还在，但工具被搬到看不见 / 点不到的地方」：
+     工具条搬进底部 .dock、保存搬到顶栏、右栏换成 side-card。所以要对着**真挂载后的 DOM**
+     断言这些块真的存在、按钮没在搬家时掉一个。 */
+  const dockEl = D.querySelector('.dock');
+  check('★ 底部悬浮工具条在 DOM 里（方案 B）', !!dockEl, true);
+  check('★ 8 个批注 / 切题按钮都在工具条里（搬家没掉一个）',
+    dockEl ? dockEl.querySelectorAll('.el-radio-button').length : 0, 8);
+  checkTrue('★ 工具条里包含「✏️ 笔 / 🧽 橡皮 / 🔤 文字 / ✂️ 画横线 / 📷 框选 / 👁 只看」',
+    !!dockEl && ['✏️ 笔', '🧽 橡皮', '🔤 文字', '✂️ 画横线', '📷 框选', '👁 只看'].every(
+      (t) => Array.from(dockEl.querySelectorAll('.el-radio-button'))
+        .some((b) => b.textContent.trim() === t)), '');
+  check('★ 卷面不再被 el-card 包着（纸直接铺在暖色背景上）',
+    D.querySelectorAll('.col-left .el-card').length, 0);
+  checkTrue('★ 保存与保存状态搬到顶栏（主操作只有一个）',
+    !!D.querySelector('.topbar .save-state') && /@click="saveNow"/.test(html), '');
+  checkTrue('★ 每页页头收成「第 N 页 + 本页不判 + ⋯ 菜单」（原来一排 6 个按钮）',
+    !!D.querySelector('.page-no-label .el-dropdown'), '');
+  /* 菜单命令要真的接通（不能只看源码里有 onPageCmd 这几个字） */
+  checkTrue('★ vm.onPageCmd 是个方法（⋯ 菜单命令接线）',
+    typeof vm.onPageCmd === 'function', typeof vm.onPageCmd);
+  if (typeof vm.onPageCmd === 'function') {
+    vm.onPageCmd(1, 'footer');
+    await sleep(30);
+    check('★ ⋯ 菜单「截掉页脚」→ endOf(1) 变成 960', vm.endOf(1), 960);
+    vm.onPageCmd(1, 'bottom');
+    await sleep(30);
+    check('★ ⋯ 菜单「到页底」→ 回到 1000', vm.endOf(1), 1000);
+  }
+  checkTrue('★ 右栏：页签在 side-card 里、导出 / 存档在底部 side-foot',
+    !!D.querySelector('.side-card .el-tabs') && !!D.querySelector('.side-card .side-foot'), '');
+  check('★ 顶栏 全屏 / 收右栏 两个按钮还在（别改名，test_homework_batches 按文案找）',
+    ['⛶ 全屏', '◨ 收起右栏'].filter((t) => html.indexOf(t) >= 0).length, 2);
+
   console.log('\n共 ' + total + ' 项，失败 ' + fails.length + ' 项');
   if (fails.length) {
     fails.forEach((f) => console.log('  - ' + f));

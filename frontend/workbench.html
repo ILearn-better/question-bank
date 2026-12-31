@@ -43,16 +43,27 @@
      工作台本身用的是硬编码颜色，所以这里补一份最小集合 ——
      不整份 @import app.css：那里面是整个 SPA 的样式，会与工作台自己这批
      .page-wrap / .blk-card（抄自录题页）撞车。 */
+  /* 方案 B · 纸面优先（2026-12-31，按「样式预览/批改工作台-改版原型.html」落地）：
+     暖白纸面 + 墨色文字 + 墨绿主色。原来的蓝灰配只保留在 .gmark-* 那份拷贝里。 */
   :root {
-    --bg: #f4f5f7; --panel: #ffffff; --panel-2: #fafbfc;
-    --border: #e4e7ec; --border-strong: #d0d5dd; --line: #e4e7ec;
-    --text: #1f2329; --text-2: #5b6472; --text-3: #98a2b3;
-    --primary: #2563eb; --primary-weak: #eff4ff;
-    --success: #16a34a; --success-weak: #ecfdf3;
-    --warning: #d97706; --warning-weak: #fffaeb;
-    --danger: #dc2626; --danger-weak: #fef3f2;
-    --radius: 10px; --radius-sm: 6px;
-    --bg-2: #fafbfc;
+    --bg: #f2eee5; --panel: #fffdf8; --panel-2: #faf6ee;
+    --border: #e9e1d2; --border-strong: #d8cdb9; --line: #e9e1d2;
+    --text: #241f18; --text-2: #6f6555; --text-3: #9a8f7c;
+    --primary: #1f6b52; --primary-weak: #e9f3ef;
+    --success: #1a8a5f; --success-weak: #e6f4ee;
+    --warning: #b45309; --warning-weak: #fbefe0;
+    --danger: #c9473f; --danger-weak: #fbeae8;
+    --radius: 10px; --radius-sm: 8px;
+    --bg-2: #faf6ee;
+    /* Element Plus 的主色跟着暖色主题走（按钮 / 页签 / 勾选 / 焦点环） */
+    --el-color-primary: #1f6b52;
+    --el-color-primary-light-3: #4f8e78;
+    --el-color-primary-light-5: #7faa99;
+    --el-color-primary-light-7: #b2cec2;
+    --el-color-primary-light-8: #cde0d8;
+    --el-color-primary-light-9: #ebf4f0;
+    --el-color-primary-dark-2: #195a45;
+    --el-border-radius-base: 8px;
   }
 
 /* ===== 手写标注层（与 app.css 里「作业批改台」那段同一份） =====
@@ -749,6 +760,173 @@
   .nw-file:hover { border-color: #c0c4cc; }
   .nw-file.on { border-color: #409eff; background: #ecf5ff; }
   .nw-tick { width: 16px; text-align: center; color: #409eff; font-weight: 700; }
+  /* ==================== 方案 B · 纸面优先（2026-12-31 改版） ====================
+     从「样式预览/批改工作台-改版原型.html」落地：暖白纸面、卷面不做卡片、
+     工具收进底部悬浮条、右栏轻列表。只动观感与摆放，功能与接口一个没动。 */
+  body { background: #f2eee5; color: #241f18; }
+  body.wb-grade-focus #app { background: #f2eee5; }
+  .main { max-width: 1680px; margin: 4px auto 0; padding: 0 22px 16px; }
+
+  /* —— 顶栏 —— */
+  .topbar {
+    background: rgba(242, 238, 229, .92); box-shadow: none;
+    padding: 10px 22px 8px; gap: 8px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .topbar h1 { font-size: 13.5px; font-weight: 600; color: #8b8170; letter-spacing: .02em; }
+  .topbar .back-link { color: #635949; font-size: 13px; display: inline-flex; align-items: center;
+                       height: 32px; padding: 0 9px; border-radius: 9px; }
+  .topbar .back-link:hover { background: rgba(60, 45, 20, .07); color: #241f18; }
+  .topbar .el-button { background: transparent; border-color: transparent; color: #5d5343; border-radius: 9px; }
+  .topbar .el-button:hover { background: rgba(60, 45, 20, .07); border-color: transparent; color: #241f18; }
+  .topbar .el-button--primary.is-plain { background: #fffdf8; border-color: #ddd4c4; color: #3b3326; }
+  .topbar .el-button--primary.is-plain:hover { background: #fff; border-color: #c9bda8; color: #241f18; }
+  .topbar .el-button--primary:not(.is-plain) { background: #1f6b52; border-color: #1f6b52; color: #fff;
+                                              box-shadow: 0 1px 2px rgba(31, 107, 82, .32); }
+  .topbar .el-button--primary:not(.is-plain):hover { background: #195a45; border-color: #195a45; color: #fff; }
+  .topbar .el-select .el-input__wrapper { background: #fffdf8; box-shadow: 0 0 0 1px #ddd4c4 inset; border-radius: 9px; }
+  .topbar .el-select .el-input__inner { color: #3b3326; }
+  .topbar .muted-hint { color: #8f8471; }
+  .topbar .save-state { font-size: 12px; color: #1a8a5f; }
+  .topbar .save-state.warn { color: #b45309; }
+
+  /* —— 主体两栏（原来是 el-row/el-col，改版固定 388px 右栏） —— */
+  .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) 388px; gap: 16px;
+               align-items: stretch; height: calc(100vh - 92px); min-height: 560px; }
+  .main-grid.right-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .col-left, .col-right { min-width: 0; min-height: 0; height: 100%; }
+
+  /* —— 左：卷面（不做卡片，纸张直接铺在背景上） —— */
+  .paper-stage { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .stage-empty { margin: 60px auto; color: #9a8f7c; text-align: center; font-size: 13px; line-height: 1.9; }
+  .stage-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 4px 8px; flex: none; }
+  .stage-title { font-size: 14px; font-weight: 600; color: #241f18; }
+  .stage-sub { font-size: 12px; color: #8f8471; }
+  .stage-bar .spacer { flex: 1; }
+  .stage-loaded { font-size: 11.5px; color: #9a8f7c; }
+  .stage-bar .el-button.is-disabled { color: #c3b9a7; }
+  .stage-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 78px; }
+  .paper-stage .pick-bar { background: #f8f3e9; border: 1px solid #e8dfcf; color: #5c5242;
+                           margin: 0 4px 8px; font-size: 12.5px; }
+  .paper-stage .pick-bar b { color: #1f6b52; }
+  .paper-stage .pick-bar .muted-hint { color: #9a8f7c; }
+  .paper-stage .empty-block { color: #9a8f7c; }
+
+  /* 页：一张张暖白纸 */
+  .page-wrap { max-width: 680px; margin: 0 auto 22px; }
+  .page-no-label { color: #9a8f7c; font-size: 11.5px; padding: 0 2px; gap: 6px; margin-bottom: 6px; }
+  .page-no-label .pg-title { color: #6f6555; font-weight: 600; letter-spacing: .02em; }
+  .page-no-label .pg-title em { font-style: normal; font-weight: 400; color: #9a8f7c; }
+  .page-no-label .el-button { color: #8a7f6c; font-size: 12px; padding: 2px 6px; }
+  .page-no-label .el-button:hover { color: #1f6b52; background: rgba(31, 107, 82, .07); }
+  .page-box { background: #fffdf8; border-color: #e9e0d0; border-radius: 8px;
+              box-shadow: 0 1px 1px rgba(70, 55, 30, .05), 0 14px 36px rgba(70, 55, 30, .10); }
+
+  /* —— 底部悬浮工具条（原卡片头里的工具全搬到这里） —— */
+  .dock { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+          width: max-content;   /* 不加这句：left:50% 的绝对定位按「剩下一半」算可用宽 → 工具条被压成两行 */
+          z-index: 30; display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+          justify-content: center; padding: 6px 9px; border-radius: 14px;
+          max-width: calc(100% - 24px);
+          background: rgba(255, 253, 248, .97); border: 1px solid rgba(90, 70, 35, .14);
+          box-shadow: 0 2px 6px rgba(60, 45, 20, .08), 0 14px 34px rgba(60, 45, 20, .18);
+          backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .dock .el-radio-group { display: inline-flex; }
+  .dock .el-radio-button__inner { background: transparent; border: 0; box-shadow: none !important;
+      color: #6a6050; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; height: 30px;
+      display: inline-flex; align-items: center; }
+  .dock .el-radio-button__inner:hover { color: #241f18; }
+  .dock .el-radio-button__original-radio:checked + .el-radio-button__inner {
+      background: #f3ede1; color: #1f4c3b; box-shadow: none; font-weight: 600; }
+  .dock .dock-seg { background: #f5f0e6; border-radius: 10px; padding: 2px; }
+  .dock .ink-pick { margin: 0 2px; }
+  .dock .ink-dot { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+  .dock .ink-dot.on { border-color: #1f6b52; }
+  .dock .ink-w.on { border-color: #1f6b52; }
+  .dock .el-button { color: #635949; border-radius: 8px; }
+  .dock .el-button:hover { background: rgba(60, 45, 20, .07); color: #241f18; }
+  .dock-sep { width: 1px; height: 18px; background: #e3d9c7; margin: 0 3px; flex: none; }
+
+  /* —— 右栏：轻卡片 + 页签在顶、操作在底 —— */
+  .side-card { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden;
+               background: #fffdf8; border: 1px solid #e9e1d2; border-radius: 18px;
+               box-shadow: 0 10px 30px rgba(70, 55, 30, .08); }
+  .side-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 13px 16px 10px; flex: none; }
+  .side-title { font-size: 14px; font-weight: 600; color: #241f18; margin: 0; }
+  .side-head .spacer { flex: 1; }
+  .side-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 6px; }
+  .side-foot { display: flex; align-items: center; gap: 4px; flex: none;
+               padding: 9px 12px; border-top: 1px solid #efe8da; }
+  .side-foot .spacer { flex: 1; }
+  .side-foot .el-button { color: #1f6b52; }
+  .side-card .hint { color: #8f8471; }
+  .side-card .muted-hint { color: #9a8f7c; }
+  .side-card .el-alert { border-radius: 10px; }
+
+  /* 页签：暖色、下划线用墨绿 */
+  .side-card .el-tabs__header { margin: 0 0 10px; position: sticky; top: 0; z-index: 3;
+                                background: #fffdf8; }
+  .side-card .el-tabs__nav-wrap::after { background: #efe8da; height: 1px; }
+  .side-card .el-tabs__item { color: #978c79; font-size: 13px; height: 38px; }
+  .side-card .el-tabs__item.is-active { color: #241f18; font-weight: 600; }
+  .side-card .el-tabs__active-bar { background: #1f6b52; height: 2px; }
+  .side-card .el-tabs__item:hover { color: #241f18; }
+  .side-card .basis-line { color: #6f6555; }
+
+  /* 右栏里的卡片：无边框列表感，靠细线分隔 */
+  .side-card .blk-card { background: transparent; border: 0; border-bottom: 1px solid #efe8da;
+                         border-radius: 0; padding: 10px 2px; margin-bottom: 0; }
+  .side-card .blk-card.skipped { background: transparent; opacity: .62; border-bottom-style: dashed; }
+  .side-card .blk-card.bad { background: #fdf3f1; border: 1px solid #f0c4bf; border-radius: 10px;
+                             padding: 9px 10px; margin-bottom: 8px; }
+  .side-card .blk-card.drag-over { border-color: #1f6b52; box-shadow: 0 -2px 0 0 #1f6b52 inset; }
+  .side-card .blk-no { background: #edf4f0; color: #1f6b52; border-radius: 6px; }
+  .side-card .blk-card.skipped .blk-no { background: #efe8da; color: #9a8f7c; }
+  .side-card .blk-meta { color: #9a8f7c; }
+  .side-card .blk-thumb { border-color: #e6dccb; border-radius: 5px; background: #fff; }
+
+  .side-card .g-card { background: transparent; border: 0; border-bottom: 1px solid #efe8da;
+                       border-radius: 0; margin-bottom: 0; padding: 4px 2px 10px; }
+  .side-card .g-card + .g-card { margin-top: 4px; }
+  .side-card .g-card.sel { background: linear-gradient(90deg, rgba(31, 107, 82, .07), rgba(31, 107, 82, 0) 75%);
+                           border-radius: 10px; box-shadow: none; padding-left: 8px; padding-right: 8px; }
+  .side-card .g-card.ungradable { border-color: #efe8da; }
+  .side-card .g-head { background: transparent; border-bottom: 0; padding: 6px 0 2px; }
+  .side-card .g-body { padding: 2px 0 0; }
+  .side-card .g-lb { color: #9a8f7c; }
+  .side-card .g-label { background: #f5f0e6; border-color: #e8dfcf; color: #7a6f5c; }
+  .side-card .g-label.lb-stage { background: #e9f3ef; color: #1f6b52; border-color: #cfe3da; }
+  .side-card .g-verdict { border-radius: 999px; }
+  .side-card .g-verdict.v-correct { background: #e6f4ee; color: #1a8a5f; }
+  .side-card .g-verdict.v-partial { background: #fbefe0; color: #b45309; }
+  .side-card .g-verdict.v-wrong { background: #fbeae8; color: #c9473f; }
+  .side-card .g-verdict.v-ungradable { background: #f3ede1; color: #7a6f5c; }
+  .side-card .g-vbtn { border-color: #e0d7c6; background: #fffdf8; color: #6a6050; border-radius: 8px; }
+  .side-card .g-vbtn.on { border-color: #1f6b52; background: #eaf4ef; color: #14533f; }
+  .side-card .g-vbtns .el-button { color: #8a7f6c; }
+
+  /* 判定依据区：暖色化 */
+  .side-card .basis-modes .el-checkbox__label { color: #3b3326; }
+  .side-card .basis-base .el-checkbox__label { font-weight: 600; }
+  .side-card .basis-base-tag { color: #1f6b52; border-color: #b9d5c8; background: #edf4f0; }
+  .side-card .basis-mode-desc { color: #6f6555; }
+  .side-card .basis-drop { border-color: #d6cbb8; background: #fbf7ef; }
+  .side-card .basis-drop.hot { border-color: #1f6b52; background: #edf4f0; }
+  .side-card .basis-drop-main { color: #3b3326; }
+  .side-card .basis-item { border-bottom-color: #efe8da; }
+  .side-card .basis-thumb { border-color: #e6dccb; border-radius: 6px; }
+  .side-card .basis-ico { background: #f5f0e6; color: #6f6555; }
+  .side-card .basis-name { color: #2f2a20; }
+  .side-card .basis-meta { color: #9a8f7c; }
+  .side-card .basis-fail { background: #fbeae8; color: #a83831; }
+  .side-card .el-checkbox { --el-checkbox-checked-bg-color: #1f6b52; --el-checkbox-checked-input-border-color: #1f6b52; }
+
+  .el-message-box .el-button--primary, .el-dialog .el-button--primary { background: #1f6b52; border-color: #1f6b52; }
+
+  @media (max-width: 1120px) {
+    .main-grid { grid-template-columns: minmax(0, 1fr) 340px; }
+  }
+
 </style>
 <!-- ⚠️ import map 必须出现在**第一个 module 脚本之前**，否则裸模块名 `vue`
        解析不了，标注层直接加载失败（表现为「按钮都在，画不出笔迹」）。
@@ -808,15 +986,13 @@
 
   <!-- ===================== 顶栏 ===================== -->
   <div class="topbar">
-    <h1>批改工作台</h1>
     <!-- ★ 「返回」只有一个，目标由**入口来源**决定（学生信息/旧版批改台 → 那个学生页；
-         主控制台 → 今日工作台）。别再在这里写死任何一个地址：
-         原来写死成 entry.html#/grade/<gid>，那是**录题平台**且不认 hash 路由，
-         于是所有入口点返回都掉进录题页。口径见 src/backTarget.js。 -->
+         主控制台 → 今日工作台）。口径见 src/backTarget.js。 -->
     <a class="back-link" :href="backTarget.href">{{ backTarget.label }}</a>
-    <!-- 去旧版批改台看同一份。⚠️ 地址是 SPA 的 /#/grade/&lt;gid&gt;，不是 entry.html。 -->
+    <!-- 去旧版批改台看同一份。⚠️ 地址是 SPA 的 /#/grade/<gid>。 -->
     <a v-if="legacyGradeUrl" class="back-link" :href="legacyGradeUrl"
        title="旧版批改台的同一份（AI 判对错 + 逐题核对）">旧版批改台</a>
+    <h1>批改工作台</h1>
     <div style="flex:1"></div>
     <!-- 全屏 / 收右栏：老师最常用批改台，卷面要能放大；右栏按需收起，
          状态记在 localStorage，下次打开保持。 -->
@@ -828,97 +1004,60 @@
                :title="rightCollapsed ? '展开右侧栏' : '收起右侧栏（卷面更宽）'">
       {{ rightCollapsed ? '◧ 展开右栏' : '◨ 收起右栏' }}
     </el-button>
-    <!-- ★ 页内新建。以前要「先去课时页点 AI 批改作业」，工作台自己打不开 ——
-         老师的动线是「拿到照片就想批」，多跳一层就断在这儿了。 -->
+    <!-- ★ 页内新建。老师的动线是「拿到照片就想批」，多跳一层就断在这儿了。 -->
     <el-button size="small" type="primary" plain @click="openNew">＋ 新建批改</el-button>
-    <el-select v-if="grades.length" v-model="gid" placeholder="选择一份作业" style="width: 300px"
+    <el-select v-if="grades.length" v-model="gid" placeholder="选择一份作业" style="width: 280px"
                filterable @change="loadGrade">
       <el-option v-for="x in grades" :key="x.id" :value="x.id"
                  :label="optLabel(x)"></el-option>
     </el-select>
-    <span v-if="!grades.length && !newOpen" class="muted-hint">还没有批改记录 —— 点右边「＋ 新建批改」直接传照片</span>
+    <span v-if="!grades.length && !newOpen" class="muted-hint">还没有批改记录 —— 点「＋ 新建批改」直接传照片</span>
+    <!-- ★ 保存（Ctrl+S）：补发本机草稿 + 明确回答「存住没有」。
+         方案 B 起放到顶栏右侧（主操作只留一个，滚动时也一直在）；
+         每半小时自动存一次（AUTO_SAVE_MS）的入口没变。 -->
+    <span class="save-state" :class="{ warn: pendingMarkCount || dirty, ok: !pendingMarkCount && !dirty && savedAt }">
+      <template v-if="pendingMarkCount">● 未保存 {{ pendingMarkCount }} 笔</template>
+      <template v-else-if="dirty">● 分割改动未保存</template>
+      <template v-else-if="savedAt">已保存 {{ savedAt }}</template>
+      <template v-else>已保存</template>
+    </span>
+    <el-button size="small" type="primary" :loading="saving" :disabled="!gid" @click="saveNow"
+               :title="'保存这份批改（Ctrl+S）· 每半小时也会自动存一次'">💾 保存</el-button>
   </div>
 
   <div class="main">
-    <el-row :gutter="16">
+    <div class="main-grid" :class="{ 'right-collapsed': rightCollapsed }">
       <!-- ===================== 左：卷面（多页竖排，滚动到哪载入哪） ===================== -->
-      <el-col :span="leftSpan">
-        <el-card v-if="!g" shadow="never">
-          <div class="empty-block">
+      <div class="col-left">
+        <section class="paper-stage">
+          <div v-if="!g" class="stage-empty">
             先在上方选择一份作业<br>
             <span style="font-size:12px">（批改记录是在课时详情里点「AI 批改作业」建出来的）</span>
           </div>
-        </el-card>
-        <el-card v-else shadow="never">
-          <template #header>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <p class="panel-title">📄 卷面</p>
-              <el-tag size="small" type="info">{{ gradeTag }}</el-tag>
-              <el-tag v-if="g.files && g.files.length > 1" size="small" type="warning">
+          <template v-else>
+            <div class="stage-bar">
+              <b class="stage-title">卷面</b>
+              <span class="stage-sub">
+                {{ pageList.length }} 页 · 已切 {{ blocks.length }} 题<template v-if="skippedCount">（{{ skippedCount }} 题不判）</template>
+              </span>
+              <el-tag size="small" type="info" effect="plain">{{ gradeTag }}</el-tag>
+              <el-tag v-if="g.files && g.files.length > 1" size="small" type="warning" effect="plain">
                 {{ g.files.length }} 个文件
               </el-tag>
-              <div style="flex:1"></div>
-              <el-radio-group v-model="tool" size="small">
-                <el-radio-button value="line">✂️ 画横线</el-radio-button>
-                <el-radio-button value="rect">📷 框选</el-radio-button>
-                <el-radio-button value="view">👁 只看</el-radio-button>
-              </el-radio-group>
-              <span class="tool-sep"></span>
-              <!-- 手写批改（与 A 同一套工具）。**只在卷面上生效**，不动分割。 -->
-              <el-radio-group v-model="tool" size="small">
-                <el-radio-button value="ink">✏️ 笔</el-radio-button>
-                <el-radio-button value="erase">🧽 橡皮</el-radio-button>
-                <el-radio-button value="text">🔤 文字</el-radio-button>
-                <el-radio-button value="check">✔</el-radio-button>
-                <el-radio-button value="cross">✘</el-radio-button>
-              </el-radio-group>
-              <span class="ink-pick" v-if="INK_TOOLS.includes(tool)">
-                <span v-for="c in INK_COLORS" :key="c" class="ink-dot" :class="{ on: inkColor === c }"
-                      :style="{ background: c }" :title="'笔的颜色：' + c"
-                      @click="inkColor = c"></span>
-              </span>
-              <span class="tool-sep"></span>
-              <!-- 插图（0039）：另一张纸上的草稿、题目截图，贴到卷面某一处。
-                   落点页 = 老师最后碰过的那一页（见 onPageDown 里的 imgPage）。
-                   层序与笔迹、文本框同一条线 —— 谁先放谁在下（GradeMarkLayer 的 zOf）。 -->
-              <el-button size="small" plain :disabled="!gid || markImgBusy"
-                         :loading="markImgBusy" @click="pickMarkImage"
-                         title="把一张图片贴到卷面上（可拖动、可缩放、Ctrl+Z 可撤销）">🖼 图片</el-button>
-              <input ref="markImgInput" type="file" accept="image/*" style="display:none"
-                     @change="onMarkImage">
-              <!-- ★ 撤销（Ctrl+Z）。按钮是给「想不起来快捷键」的时候用的；
-                   真正的入口是键盘 —— 画错一笔的手是停在纸上的，不该先去点按钮。 -->
-              <el-button size="small" plain :disabled="!undoStack.length || undoBusy"
-                         :loading="undoBusy" @click="undoLast"
-                         :title="undoStack.length ? '撤销上一步（Ctrl+Z）' : '没有可撤销的操作'">
-                ↶ 撤销<template v-if="undoStack.length">（{{ undoStack.length }}）</template>
+              <el-tag v-if="unsplitPageCount" size="small" type="warning" effect="plain">
+                {{ unsplitPageCount }} 页整页未分割
+              </el-tag>
+              <div class="spacer"></div>
+              <!-- ★ 一键清理分割。老师画歪了 / 想换个切法时的「重来」入口 ——
+                   清的是**分割**（线 + 框），**不动笔迹**：手写批改是老师的劳动成果，
+                   重切卷子没理由把它一起抹掉。 -->
+              <el-button size="small" text type="danger"
+                         :disabled="!sliceCount" @click="askClearSlices()"
+                         :title="'清掉所有页的 ' + dividerCount + ' 条线与 ' + rects.length + ' 个框（你画的笔迹会留下）'">
+                🧹 清空分割<template v-if="sliceCount">（{{ sliceCount }}）</template>
               </el-button>
-              <!-- 笔的粗细：与颜色并列（这两个都是「这一笔长什么样」）。
-                   细档 = 以前唯一的那一档，所以不用它的人也感觉不到变化。 -->
-              <span class="ink-pick" v-if="INK_TOOLS.includes(tool)" title="笔迹粗细">
-                <span v-for="w in INK_WIDTHS" :key="w" class="ink-w" :class="{ on: inkWidth === w }"
-                      :title="'粗细 ' + w" @click="inkWidth = w">
-                  <i :style="{ height: (w + 1) + 'px', background: inkColor }"></i>
-                </span>
-              </span>
-              <div style="flex:1"></div>
-              <!-- ★ 保存（Ctrl+S）。画到一半手是停在纸上的，所以键盘也要能用。
-                   这个按钮做三件事：① 本机草稿队列补发 ② 分割草稿有改动一并存
-                   ③ 明确回答「存住没有」。批改本身是自动落库的，它不改变这一点。
-                   另外每半小时会自动存一次（AUTO_SAVE_MS，用户 2026-12-02 定）——
-                   存下来的是「进度」，没批完也照样是学生页作业存档里的一条，
-                   从那儿点「继续批改」就接着这一份改。 -->
-              <el-button size="small" type="success" plain :loading="saving" :disabled="!gid"
-                         @click="saveNow"
-                         :title="'保存这份批改（Ctrl+S）· 每半小时也会自动存一次'">💾 保存</el-button>
-              <span class="save-state" :class="{ warn: pendingMarkCount || dirty, ok: !pendingMarkCount && !dirty && savedAt }">
-                <template v-if="pendingMarkCount">● 未保存 {{ pendingMarkCount }} 笔</template>
-                <template v-else-if="dirty">● 分割改动未保存</template>
-                <template v-else-if="savedAt">已保存 {{ savedAt }}</template>
-                <template v-else>已保存</template>
-              </span>
+              <span class="stage-loaded">已载入 {{ loadedCount }} / {{ pageList.length }} 页</span>
             </div>
-          </template>
 
           <div class="pick-bar">
             <template v-if="tool === 'line'">
@@ -947,47 +1086,32 @@
             </template>
           </div>
 
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <span class="muted-hint">
-              已切 {{ blocks.length }} 题<template v-if="skippedCount">（{{ skippedCount }} 题不判）</template>
-            </span>
-            <el-tag v-if="unsplitPageCount" size="small" type="warning" effect="plain">
-              {{ unsplitPageCount }} 页整页未分割
-            </el-tag>
-            <span style="flex:1"></span>
-            <!-- ★ 一键清理分割。老师画歪了 / 想换个切法时的「重来」入口 ——
-                 没有它，只能一条条点线右上角的 ×（14 页的卷子能点到手酸）。
-                 ⚠️ 清的是**分割**（线 + 框），**不动笔迹**：手写批改是老师的劳动成果，
-                    重切卷子没理由把它一起抹掉。 -->
-            <el-button size="small" text type="danger"
-                       :disabled="!sliceCount" @click="askClearSlices()"
-                       :title="'清掉所有页的 ' + dividerCount + ' 条线与 ' + rects.length + ' 个框（你画的笔迹会留下）'">
-              🧹 清空分割<template v-if="sliceCount">（{{ sliceCount }}）</template>
-            </el-button>
-            <span class="muted-hint">共 {{ pageList.length }} 页 · 已载入 {{ loadedCount }} 页</span>
-          </div>
-
-          <div ref="scrollBox" style="max-height: 70vh; overflow: auto; padding-right: 4px;">
+            <div ref="scrollBox" class="stage-body">
             <div v-for="pno in pageList" :key="pno" class="page-wrap" :data-page="pno">
               <div class="page-no-label">
-                <span>第 {{ pno }} 页 · {{ bandsOf(pno).length }} 块</span>
+                <span class="pg-title">第 {{ pno }} 页 <em>· {{ bandsOf(pno).length }} 块</em></span>
+                <el-tag v-if="pageSkipped(pno)" size="small" type="info" effect="plain">本页不判</el-tag>
                 <el-button v-if="pageSkipped(pno)" size="small" text type="primary"
                            @click="togglePageSkip(pno)">恢复本页</el-button>
                 <el-button v-else size="small" text type="info"
                            @click="togglePageSkip(pno)">本页不判</el-button>
-                <span class="muted-hint">末段底边 {{ endOf(pno) / 10 }}%</span>
-                <el-button size="small" text @click="setEndOf(pno, 960)"
-                           title="页脚 / 页码通常在底部 4% 内">截掉页脚</el-button>
-                <el-button v-if="endOf(pno) < 1000" size="small" text
-                           @click="setEndOf(pno, 1000)">到页底</el-button>
-                <el-button v-if="teacherMarksOf(pno).length" size="small" text type="danger"
-                           @click="clearPageMarks(pno)"
-                           :title="'清掉第 ' + pno + ' 页上你画的 ' + teacherMarksOf(pno).length + ' 笔（AI 判的框不动）'">
-                  清空本页笔迹
-                </el-button>
-                <!-- 只清本页：画线常常是某一页画坏了，没必要把全部都推倒 -->
-                <el-button v-if="(dividers[pno] || []).length || rects.some((r) => r.page === pno)"
-                           size="small" text @click="clearSlices(pno)">清空本页分割</el-button>
+                <el-dropdown trigger="click" @command="(c) => onPageCmd(pno, c)">
+                  <el-button size="small" text title="更多本页操作">⋯</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="footer" :disabled="endOf(pno) === 960">
+                        截掉页脚（末段底边 {{ endOf(pno) / 10 }}%）
+                      </el-dropdown-item>
+                      <el-dropdown-item command="bottom" v-if="endOf(pno) < 1000">到页底</el-dropdown-item>
+                      <el-dropdown-item command="clear-marks" v-if="teacherMarksOf(pno).length" divided>
+                        清空本页笔迹（{{ teacherMarksOf(pno).length }}）
+                      </el-dropdown-item>
+                      <el-dropdown-item command="clear-slices" v-if="(dividers[pno] || []).length || rects.some((r) => r.page === pno)" divided>
+                        清空本页分割
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
               <div class="page-box" :id="'pg' + pno"
                    :class="['tool-' + tool, { 'page-off': pageSkipped(pno) }]"
@@ -1035,38 +1159,77 @@
               </div>
             </div>
           </div>
-        </el-card>
-      </el-col>
 
-      <!-- ===================== 右：题块 / 批改 ===================== -->
-      <el-col v-show="!rightCollapsed" :span="11">
-        <el-card shadow="never" style="margin-bottom:16px">
-          <template #header>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <p class="panel-title">🤖 AI 批改</p>
-              <el-tag v-if="g" size="small" :type="statusType(g.status)">{{ statusLabel(g.status) }}</el-tag>
-              <div style="flex:1"></div>
-              <el-button v-if="g" size="small" type="primary" :loading="submitting"
-                         :disabled="running" @click="runGrade">
-                {{ runLabel }}
+            <!-- 底部悬浮工具条（方案 B）：笔/✔/✘/文字/橡皮 + 切题 + 颜色/粗细 + 图片 + 撤销。
+                 原来挤在卷面卡片头里的一整排工具收进这里，四周留白全给纸张。
+                 ⚠️ 仍用 el-radio-group + el-radio-button，文案（✏️ 笔 / 🧽 橡皮 / 🔤 文字 / ✔ / ✘）
+                    不能改 —— workbench_check.js 与真机脚本都按这几个文字找按钮。
+                 ⚠️ 颜色 / 粗细只在笔/橡皮/文字等 INK_TOOLS 下出现（原来的口径）。 -->
+            <div class="dock">
+              <el-radio-group v-model="tool" size="small" class="dock-seg" title="批注工具">
+                <el-radio-button value="ink">✏️ 笔</el-radio-button>
+                <el-radio-button value="check">✔</el-radio-button>
+                <el-radio-button value="cross">✘</el-radio-button>
+                <el-radio-button value="text">🔤 文字</el-radio-button>
+                <el-radio-button value="erase">🧽 橡皮</el-radio-button>
+              </el-radio-group>
+              <span class="dock-sep"></span>
+              <el-radio-group v-model="tool" size="small" class="dock-seg" title="切题工具">
+                <el-radio-button value="line">✂️ 画横线</el-radio-button>
+                <el-radio-button value="rect">📷 框选</el-radio-button>
+                <el-radio-button value="view">👁 只看</el-radio-button>
+              </el-radio-group>
+              <template v-if="INK_TOOLS.includes(tool)">
+                <span class="dock-sep"></span>
+                <span class="ink-pick" title="笔的颜色">
+                  <span v-for="c in INK_COLORS" :key="c" class="ink-dot" :class="{ on: inkColor === c }"
+                        :style="{ background: c }" :title="'笔的颜色：' + c"
+                        @click="inkColor = c"></span>
+                </span>
+                <!-- 笔的粗细：与颜色并列（这两个都是「这一笔长什么样」）。 -->
+                <span class="ink-pick" title="笔迹粗细">
+                  <span v-for="w in INK_WIDTHS" :key="w" class="ink-w" :class="{ on: inkWidth === w }"
+                        :title="'粗细 ' + w" @click="inkWidth = w">
+                    <i :style="{ height: (w + 1) + 'px', background: inkColor }"></i>
+                  </span>
+                </span>
+              </template>
+              <span class="dock-sep"></span>
+              <!-- 插图（0039）：另一张纸上的草稿、题目截图，贴到卷面某一处。 -->
+              <el-button size="small" text :disabled="!gid || markImgBusy"
+                         :loading="markImgBusy" @click="pickMarkImage"
+                         title="把一张图片贴到卷面上（可拖动、可缩放、Ctrl+Z 可撤销）">🖼 图片</el-button>
+              <input ref="markImgInput" type="file" accept="image/*" style="display:none"
+                     @change="onMarkImage">
+              <!-- ★ 撤销（Ctrl+Z）：画错一笔的手是停在纸上的，按钮是给想不起快捷键时用的。 -->
+              <el-button size="small" text :disabled="!undoStack.length || undoBusy"
+                         :loading="undoBusy" @click="undoLast"
+                         :title="undoStack.length ? '撤销上一步（Ctrl+Z）' : '没有可撤销的操作'">
+                ↶ 撤销<template v-if="undoStack.length">（{{ undoStack.length }}）</template>
               </el-button>
-              <!-- ★ 终止。只在「跑批中」出现 —— 其他时候摆一个点不动的按钮只是噪音。
-                   点了之后后端不是立刻停（在跑的 AI 调用掐不断），所以要给一句
-                   「正在收尾」的反馈，不然老师会以为又点了没反应。 -->
-              <el-button v-if="g && running" size="small" type="danger" plain
-                         :loading="canceling" @click="cancelGrade">终止</el-button>
-              <!-- 导出**带批改痕迹的副本**。⚠️ 原件一个字不动 —— 学生真迹要留档。 -->
-              <el-button v-if="g" size="small" plain @click="exportFile('pdf')"
-                         title="整份导出成 PDF（笔迹烧在副本上，原件不动）">导出 PDF</el-button>
-              <!-- ★ 导出到作业存档：存进 `students/<学生>/<日期>/批改/`，
-                   之后在学生资料的「改作业」里能回看。与「导出 PDF」是两件事：
-                   那个是下载到你电脑上（发家长用），这个是留在库里（以后回看用）。 -->
-              <el-button v-if="g" size="small" type="success" plain
-                         :loading="archiving" @click="archiveGrade"
-                         title="把这份批改存进这个学生的资料（带笔迹的 PDF）">导出到作业存档</el-button>
             </div>
           </template>
+        </section>
+      </div>
 
+      <!-- ===================== 右：题块 / 批改 ===================== -->
+      <aside class="col-right" v-show="!rightCollapsed">
+        <section class="side-card">
+          <div class="side-head">
+            <p class="panel-title side-title">🤖 AI 批改</p>
+            <el-tag v-if="g" size="small" :type="statusType(g.status)">{{ statusLabel(g.status) }}</el-tag>
+            <div class="spacer"></div>
+            <el-button v-if="g" size="small" type="primary" :loading="submitting"
+                       :disabled="running" @click="runGrade">
+              {{ runLabel }}
+            </el-button>
+            <!-- ★ 终止。只在「跑批中」出现 —— 其他时候摆一个点不动的按钮只是噪音。
+                 点了之后后端不是立刻停（在跑的 AI 调用掐不断），所以给一句「正在收尾」。 -->
+            <el-button v-if="g && running" size="small" type="danger" plain
+                       :loading="canceling" @click="cancelGrade">终止</el-button>
+          </div>
+
+          <div class="side-scroll">
           <div v-if="!g" class="hint" style="margin:0">
             还没选作业。左边的「待批改」和历史记录<b>不依赖</b>当前选择，随时能回看。
           </div>
@@ -1406,9 +1569,22 @@
               </el-tab-pane>
             </el-tabs>
           </template>
-        </el-card>
-      </el-col>
-    </el-row>
+          </div>
+
+          <div class="side-foot" v-if="g">
+            <small class="muted-hint">原件不动</small>
+            <div class="spacer"></div>
+            <!-- 导出**带批改痕迹的副本**（下载到电脑，发家长用）。原件一个字不动。 -->
+            <el-button v-if="g" size="small" text @click="exportFile('pdf')"
+                       title="整份导出成 PDF（笔迹烧在副本上，原件不动）">导出 PDF</el-button>
+            <!-- ★ 导出到作业存档：存进 `students/<学生>/<日期>/批改/`（留在库里回看用）。
+                 ⚠️ 先冲本机笔迹再导出（archiveGrade 里 await this.flushPending()）。 -->
+            <el-button v-if="g" size="small" text :loading="archiving" @click="archiveGrade"
+                       title="把这份批改存进这个学生的资料（带笔迹的 PDF）">导出到作业存档</el-button>
+          </div>
+        </section>
+      </aside>
+    </div>
   <!-- 文字框：在卷面上点一下 → 这里收内容。位置跟着点的那一点走。
        ⚠️ 用 Element Plus 的对话框而不是 window.prompt：prompt 在部分浏览器里
           被禁、而且不能换行，老师写一句长评语很不顺。 -->
@@ -3582,6 +3758,14 @@ const app = createApp({
       this._rectSeq += 1;
       this.rects = this.rects.concat([{ n: this._rectSeq, page: pno, box }]);
       this.markDirty();
+    },
+    /** 页面「⋯」菜单：本页次要操作（方案 B 收敛页头按钮）。
+     *  常驻只留「第 N 页 · M 块」「本页不判」；页脚 / 页底 / 清空本页笔迹 / 清空本页分割进这里。 */
+    onPageCmd(pno, cmd) {
+      if (cmd === 'footer') this.setEndOf(pno, 960);
+      else if (cmd === 'bottom') this.setEndOf(pno, 1000);
+      else if (cmd === 'clear-marks') this.clearPageMarks(pno);
+      else if (cmd === 'clear-slices') this.clearSlices(pno);
     },
     setEndOf(pno, y) {
       const v = Math.round(clampUnit(y));
