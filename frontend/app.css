@@ -590,83 +590,118 @@ body.notes-zen .notes-toc { max-height: none; }
 .sup-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .sup-pending { color: var(--warning); font-weight: 600; }
 
-/* ---------------- 课表月历 ---------------- */
-/* 视图切换（月历 / 列表）。用分段按钮而不是下拉：只有两个选项，一眼看全更好。 */
-.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
+/* ---------------- 课表月历（改版 B：日程表，不是色块表） ----------------
+   7 列网格 + 1px 细线分隔；课块 = 圆点（已上实心 / 待上空心情 / 请假·调课橙 / 取消灰划线）
+   + 等宽时间 + 姓名；未定价在姓名后挂橙色「未定价」；今天 = 日期墨绿圆底；选中 = 左墨绿竖线。 */
+.seg { display: inline-flex; align-items: center; gap: 16px; background: transparent; padding: 0; border: 0; border-radius: 0; }
 .seg button {
-  border: 0; background: var(--panel); color: var(--text-2);
-  padding: 5px 12px; font-size: 13px; font-family: inherit; cursor: pointer;
+  border: 0; background: transparent; color: var(--text-3); height: 32px; padding: 0 0 2px;
+  border-bottom: 2px solid transparent; border-radius: 0; font-size: 13px; font-family: inherit; cursor: pointer;
 }
-.seg button + button { border-left: 1px solid var(--border); }
-.seg button.on { background: var(--primary); color: #fff; }
+.seg button:hover { color: var(--text); }
+.seg button.on { color: var(--text); border-bottom-color: var(--primary); font-weight: 600; }
+.seg button + button { border-left: 0; }
 
 .cal-nav { display: flex; align-items: center; gap: 6px; }
+.cal-nav input[type="month"] { border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0; background: transparent; }
 
 /* 七列等宽。表头与格子用同一套网格，否则列宽会对不上（表头居中、格子左对齐时最容易错位）。 */
-.cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.cal-head { margin-bottom: 6px; }
-.cal-head span { text-align: center; font-size: 12px; color: var(--text-3); }
+.cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
+.cal-head { margin-bottom: 0; border-bottom: 1px solid var(--border-strong); }
+.cal-head span { text-align: left; padding: 0 0 8px 2px; font-size: 11px; letter-spacing: .16em; color: var(--text-3); }
 
+.cal-grid { border-bottom: 1px solid var(--border); }
 .cal-cell {
-  min-height: 104px; padding: 6px; border: 1px solid var(--border);
-  border-radius: var(--radius-sm); background: var(--panel);
-  display: flex; flex-direction: column; gap: 4px; position: relative;
-  transition: border-color .12s, box-shadow .12s;
+  min-height: 116px; padding: 8px 8px 5px; border: 0; border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
+  display: flex; flex-direction: column; gap: 3px; position: relative; min-width: 0;
+  transition: background .12s;
 }
-.cal-cell:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
-/* 补位格（月初之前 / 月末之后）：淡底、无边框，让人一眼看出来「这不属于本月」 */
-.cal-cell.out { background: var(--panel-2); border-color: transparent; }
-.cal-cell.out:hover { box-shadow: none; }
-.cal-cell.today { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary-weak); }
+.cal-cell:nth-child(7n) { border-right: 0; }
+.cal-cell:nth-last-child(-n+7) { border-bottom: 0; }
+.cal-cell:hover { background: rgba(60, 45, 20, .03); }
+/* 补位格（月初之前 / 月末之后）：没有边框，让人一眼看出来「这不属于本月」 */
+.cal-cell.out { background: transparent; border-color: var(--border); }
+.cal-cell.out:hover { background: transparent; }
+.cal-cell.out .cal-day { color: #c2b7a4; }
+.cal-cell.today { background: transparent; }
+.cal-cell.today .cal-day > span:first-child {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--primary); color: #fffdf8; font-weight: 600; line-height: 1;
+  margin: -3px 0 0 -3px;
+}
+.cal-cell.is-sel { background: rgba(31, 107, 82, .065); box-shadow: inset 2px 0 0 var(--primary); }
 
-.cal-day { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; color: var(--text-2); }
-.cal-cell.today .cal-day { color: var(--primary); font-weight: 600; }
-.cal-count { font-size: 11px; color: var(--text-3); }
+.cal-day { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; font-size: 12px; color: var(--text-2); margin-bottom: 3px; min-height: 19px; }
+.cal-day > span:first-child { font-variant-numeric: tabular-nums; font-weight: 500; }
+.cal-count { font-size: 10px; letter-spacing: .04em; color: var(--text-3); white-space: nowrap; }
 
-.cal-items { display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; overflow: hidden; }
-/* 一条课：颜色 = 状态（沿用 STATUS_TAG 那套色）。左边一道竖条让「有课的日子」更显眼。 */
+.cal-items { display: flex; flex-direction: column; gap: 1px; flex: 1; min-height: 0; overflow: hidden; }
 .cal-item {
-  display: flex; align-items: baseline; gap: 4px; font-size: 11.5px; line-height: 1.4;
-  padding: 2px 5px; border-radius: 4px; cursor: pointer;
-  border-left: 2px solid currentColor; overflow: hidden;
-  background: var(--primary-weak); color: var(--primary);
+  display: flex; align-items: center; gap: 5px; height: 19px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--text); font-size: 12px; line-height: 1; cursor: pointer; overflow: hidden;
 }
-.cal-item:hover { filter: brightness(.96); }
-.cal-item.green { background: var(--success-weak); color: var(--success); }
-.cal-item.orange { background: var(--warning-weak); color: var(--warning); }
-.cal-item.plain { background: var(--panel-2); color: var(--text-3); }
-.cal-item .t { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; flex: none; }
-.cal-item .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-item::before { content: ''; width: 6px; height: 6px; border-radius: 50%; flex: none; background: #c3b7a1; }
+.cal-item .t { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); flex: none; opacity: 1; }
+.cal-item .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.cal-item:hover { filter: none; }
+.cal-item:hover .n { color: var(--primary); }
+.cal-item[data-status="done"]::before, .cal-item[data-status="makeup"]::before { background: var(--success); }
+.cal-item[data-status="scheduled"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px #8a7c64; }
+.cal-item[data-status="scheduled"] .n { color: var(--text-2); }
+.cal-item[data-status="leave"]::before, .cal-item[data-status="moved"]::before { background: #c07a22; }
+.cal-item[data-status="cancelled"]::before { background: #b6ab96; }
+.cal-item[data-status="cancelled"] .n { color: var(--text-3); text-decoration: line-through; }
+.cal-item[data-status="cancelled"] .t { text-decoration: line-through; }
+.cal-item[data-norate="1"]::after { content: "未定价"; flex: none; font-size: 10.5px; letter-spacing: .02em; color: var(--warning); }
 
-/* ---------------- 月历：拖动调课 ----------------
-   双击某节课 → 进入「调课模式」：那条课亮起描边、光标变抓取，并且这时它才是 draggable
-   （常驻 draggable 的话，单击时手抖几像素就被当成拖动，编辑弹窗永远打不开）。
-   拖到哪一格，哪一格亮起来告诉你「能放这儿」。 */
+/* 拖动调课（保留原有手感，只换配色）：调课模式里那条课亮起来、光标变抓取；
+   拖到哪一格，哪一格亮起左竖线。 */
 .cal-item { user-select: none; }
-.cal-item.armed { cursor: grab; outline: 2px solid currentColor; outline-offset: 1px; }
+.cal-item.armed { cursor: grab; outline: 2px solid var(--primary); outline-offset: 1px; border-radius: 3px; }
 .cal-item.dragging { opacity: .4; }
-.cal-cell.drag-ready:hover { border-style: dashed; border-color: var(--primary); }
-.cal-cell.drag-over {
-  border-color: var(--primary); background: var(--primary-weak);
-  box-shadow: inset 0 0 0 1px var(--primary);
-}
+.cal-cell.drag-ready:hover { border-color: var(--primary); background: rgba(31, 107, 82, .05); }
+.cal-cell.drag-over { background: rgba(31, 107, 82, .06); box-shadow: inset 2px 0 0 var(--primary); }
 .cal-drag-tip {
-  display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 10px;
-  padding: 8px 10px; font-size: 13px; border-radius: 6px;
-  background: var(--primary-weak); color: var(--primary); border: 1px solid var(--primary);
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
+  padding: 2px 0 2px 12px; font-size: 12.5px; border-radius: 0;
+  background: transparent; border: 0; border-left: 2px solid var(--primary); color: var(--primary);
 }
 
-/* 「加课」按钮平时藏起来（104px 的格子里常驻一个按钮太吵），hover 才现身 */
+/* 「已选这一天的摘要」：点任意日期格就更新（B 新增，替代色块铺满后的信息缺口） */
+.cal-sel {
+  display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap;
+  margin-top: 0; padding: 11px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0;
+  background: transparent; font-size: 12px; color: var(--text-2); min-height: 40px;
+}
+.cal-sel b { font-weight: 600; color: var(--text); }
+.cal-sel .sel-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cal-sel .sel-item i { width: 6px; height: 6px; border-radius: 50%; background: #c5baa6; flex: none; }
+.cal-sel .sel-item[data-status="done"] i, .cal-sel .sel-item[data-status="makeup"] i { background: var(--success); }
+.cal-sel .sel-item[data-status="scheduled"] i { background: transparent; box-shadow: inset 0 0 0 1.5px #8a7c64; }
+.cal-sel .sel-item[data-status="leave"] i, .cal-sel .sel-item[data-status="moved"] i { background: #c07a22; }
+.cal-sel .sel-item[data-status="cancelled"] { color: var(--text-3); text-decoration: line-through; }
+.cal-sel .sel-item em { font-style: normal; color: var(--text-3); }
+.cal-sel .sel-item em.warn { color: var(--warning); }
+.cal-sel .sel-empty { color: var(--text-3); }
+
+/* 「加课」按钮平时藏起来（格子常驻一个按钮太吵），hover 才现身 */
 .cal-add {
   position: absolute; right: 5px; bottom: 5px; width: 20px; height: 20px; padding: 0;
   display: flex; align-items: center; justify-content: center;
-  border: 1px dashed var(--border-strong); border-radius: 4px;
-  background: var(--panel); color: var(--text-3);
-  font-size: 13px; line-height: 1; cursor: pointer;
-  opacity: 0; transition: opacity .12s;
+  border: 0; border-radius: 50%; background: transparent; color: var(--text-2);
+  font-size: 13px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s, color .12s;
 }
 .cal-cell:hover .cal-add { opacity: 1; }
-.cal-add:hover { color: var(--primary); border-color: var(--primary); }
+.cal-add:hover { color: var(--primary); }
+.cal-hint { font-size: 11.5px; color: var(--text-3); line-height: 1.8; margin-top: 12px; }
+.cal-hint b { color: var(--text-2); font-weight: 600; }
+
+/* 课时费账本小件 */
+.stat .v.pending { color: var(--warning); }
+.pending-amt { color: var(--warning); }
+.unbilled { display: inline-flex; align-items: baseline; gap: 4px; color: var(--warning); font-weight: 600; white-space: nowrap; }
+.unbilled small { font-weight: 400; font-size: 11.5px; }
 
 @media (max-width: 980px) {
   .cal-cell { min-height: 76px; }
@@ -1382,4 +1417,29 @@ table.tbl td.pending { color: var(--warning); font-weight: 600; }
 @keyframes dw-in { from { transform: translateX(18px); opacity: .55; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* ================= 改版 B · 设置（目录 + 正文） ================= */
+.set-wrap { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 56px; align-items: start; }
+.set-toc { position: sticky; top: 26px; display: block; }
+.set-toc .cap { font-size: 10.5px; letter-spacing: .2em; color: var(--text-3); margin-bottom: 12px; }
+.toc-link {
+  display: block; width: 100%; text-align: left; background: transparent; border: 0;
+  border-left: 1px solid var(--border); padding: 6px 0 6px 12px; font-size: 12.5px;
+  color: var(--text-2); cursor: pointer; transition: color .15s, border-color .15s;
+}
+.toc-link:hover { color: var(--text); border-left-color: var(--border-strong); }
+.toc-link.is-on { color: var(--text); font-weight: 600; border-left-color: var(--primary); }
+.set-body { min-width: 0; }
+.sec-anchor { scroll-margin-top: 20px; }
+.inline-form { display: flex; gap: 8px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
+.inline-form input { flex: 1; min-width: 120px; width: auto; }
+.inline-form .btn { flex: none; }
+.try-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+@media (max-width: 1100px) {
+  .set-wrap { grid-template-columns: 1fr; gap: 0; }
+  .set-toc { position: static; display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 18px; }
+  .set-toc .cap { display: none; }
+  .toc-link { width: auto; border-left: 0; border-bottom: 1.5px solid transparent; padding: 4px 0; }
+  .toc-link.is-on { border-bottom-color: var(--primary); }
 }

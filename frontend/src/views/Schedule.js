@@ -75,9 +75,42 @@ export default {
       }
     }
 
+    // ---------------- 排课可选学生 ----------------
+    // 只让选「在读」学生：已结课(ended)/暂停(paused)的不再出现在下拉框。
+    // 兼容老数据：没有 status 字段的当在读处理。
+    // 编辑历史课时时，若那节课的学生已不在读，把他额外保留下来 ——
+    // 否则一打开编辑窗，下拉框会是个空白，像是把这节课的学生弄丢了。
+    const selectableStudents = computed(() => {
+      const list = state.students || [];
+      const active = list.filter((s) => !s.status || s.status === 'active');
+      const curId = editing.value?.mode === 'edit' ? form.student_id : null;
+      if (curId && !active.some((s) => s.id === curId)) {
+        const cur = list.find((s) => s.id === curId);
+        if (cur) return [...active, cur];
+      }
+      return active;
+    });
+
     // ---------------- 月历 ----------------
     const grid = computed(() => monthGrid(period.value));
     const byDay = computed(() => lessonsByDate(lessons.value));
+
+    // ---------------- 已选这一天的摘要（改版 B 新增） ----------------
+    // 课块从「色块铺满」改成「圆点 + 时间 + 姓名」之后，光看格子读不出细节 ——
+    // 点一格，下面这行就把这一天几节课、什么状态、有没有未定价列出来。
+    const selectedDay = ref('');
+    function selectDay(day) { if (day) selectedDay.value = day; }
+    const selDayLabel = computed(() => {
+      if (!selectedDay.value) return '';
+      const d = new Date(selectedDay.value + 'T00:00');
+      return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${WEEK_HEADS[d.getDay()]}`;
+    });
+    // 「这节课到底有没有单价」：没单价（rate 为空且 amount 为 null）的课，
+    // 界面必须明写「未定价 / 未计费」，绝不长得像 ¥0。请假/调课/取消本来就不计费，不算。
+    function isNoRate(ls) {
+      if (ls.amount !== null && ls.amount !== undefined) return false;
+      return !['leave', 'moved', 'cancelled'].includes(ls.status);
+    }
 
     function shift(delta) {
       period.value = shiftPeriod(period.value, delta);
@@ -294,7 +327,7 @@ export default {
       await load();
     }
 
-    watch(period, load);
+    watch(period, () => { selectedDay.value = ''; load(); });
 
     onMounted(async () => {
       await loadCurricula();
@@ -306,7 +339,8 @@ export default {
 
     return {
       period, lessons, monthly, loading, grouped, editing, form, saving, busy, state,
-      view, importing, grid, byDay, WEEK_HEADS,
+      view, importing, grid, byDay, WEEK_HEADS, selectableStudents,
+      selectedDay, selectDay, selDayLabel, isNoRate,
       openCreate, openEdit, save, complete, remove, onStudentChange, shift, goToday, onImported,
       hhmm, money, shortDate, todayISO, STATUS_LABEL, STATUS_TAG,
       dragId, dragMode, dragOver, dragText, onItemClick, onItemDbl, cancelDrag,
@@ -365,7 +399,9 @@ export default {
             <div class="cal-grid">
               <div v-for="(c, i) in grid" :key="i" class="cal-cell"
                    :class="{ out: c.out, today: c.date === todayISO(),
+                             'is-sel': !!c.date && selectedDay === c.date,
                              'drag-ready': !!dragMode, 'drag-over': c.date && dragOver === c.date }"
+                   @click="selectDay(c.date)"
                    @dragover.prevent="onDragOver(c.date)"
                    @dragleave="onDragLeave(c.date)"
                    @drop.prevent="onDrop(c.date)">
@@ -378,7 +414,8 @@ export default {
                     <div v-for="ls in (byDay.get(c.date) || [])" :key="ls.id"
                          class="cal-item" :class="[STATUS_TAG[ls.status] || 'plain',
                                                    { dragging: dragId === ls.id, armed: dragMode === ls.id }]"
-                         :title="ls.student_name + ' ' + hhmm(ls.start_at) + ' ' + ls.duration_min + '分钟' + (ls.topic ? ' · ' + ls.topic : '') + '（单击编辑，Ctrl+单击看学生，双击后可拖动调课）'"
+                         :data-status="ls.status" :data-norate="isNoRate(ls) ? '1' : null"
+                         :title="ls.student_name + ' ' + hhmm(ls.start_at) + ' ' + ls.duration_min + '分钟' + (ls.topic ? ' · ' + ls.topic : '') + (isNoRate(ls) ? ' · 未定价' : '') + '（单击编辑，Ctrl+单击看学生，双击后可拖动调课）'"
                          :draggable="dragMode === ls.id"
                          @click="onItemClick(ls, $event)"
                          @dblclick="onItemDbl(ls)"
@@ -392,7 +429,25 @@ export default {
                 </template>
               </div>
             </div>
-            <div class="small muted" style="margin-top:10px">
+
+            <!-- 已选这一天的摘要：点任意日期格更新（不改状态机，纯粹是让「点一下」有个回音） -->
+            <div class="cal-sel">
+              <template v-if="selectedDay">
+                <b>已选 {{ selDayLabel }} · {{ (byDay.get(selectedDay) || []).length }} 节</b>
+                <template v-if="(byDay.get(selectedDay) || []).length">
+                  <span v-for="ls in byDay.get(selectedDay)" :key="ls.id"
+                        class="sel-item" :data-status="ls.status">
+                    <i></i>
+                    {{ hhmm(ls.start_at) }} {{ ls.student_name }} {{ STATUS_LABEL[ls.status] || ls.status }}
+                    <em class="warn" v-if="isNoRate(ls)">未定价</em>
+                  </span>
+                </template>
+                <span v-else class="sel-empty">这天还没有课 —— 点格子右下角的 ＋ 加一节</span>
+              </template>
+              <span v-else class="sel-empty">点任意日期格，这里会列出这一天有哪几节课。</span>
+            </div>
+
+            <div class="small muted cal-hint">
               <b>单击</b>某节课 → 打开弹窗改（编辑、标记完成、删除都在里面）；
               <b>Ctrl+单击</b>（Mac 上 ⌘+单击）某节课 → 直接进这个学生的信息面板；
               <b>双击</b>某节课 → 进入调课模式，把它拖到目标日期放开，就能改到那天（时间不变，Esc 取消）。
@@ -429,13 +484,14 @@ export default {
                     {{ ls.duration_min }} 分钟
                     <span v-if="ls.rate"> · 单价 {{ money(ls.rate) }}</span>
                     <span v-if="ls.amount !== null"> · 计 {{ money(ls.amount) }}</span>
+                    <span v-if="isNoRate(ls)" class="pending-amt"> · 未计费</span>
                     <span v-if="ls.topic"> · {{ ls.topic }}</span>
                   </div>
                 </div>
                 <button v-if="ls.status === 'scheduled'" class="btn sm" :disabled="busy === ls.id"
                         @click="complete(ls)">完成</button>
                 <button class="btn ghost sm" @click="openEdit(ls)">编辑</button>
-                <button class="btn ghost sm" style="color:var(--danger)" @click="remove(ls)">删除</button>
+                <button class="btn ghost sm danger" @click="remove(ls)">删除</button>
               </div>
             </div>
           </template>
@@ -450,8 +506,8 @@ export default {
             <thead>
               <tr>
                 <th>学生</th>
-                <th style="text-align:right">已上（应收）</th>
-                <th style="text-align:right">待上（未上课）</th>
+                <th class="num-cell">已上（应收）</th>
+                <th class="num-cell">待上（未上课）</th>
               </tr>
             </thead>
             <tbody>
@@ -465,23 +521,37 @@ export default {
                     </template>
                   </div>
                 </td>
-                <td style="text-align:right; white-space:nowrap">{{ money(r.amount) }}</td>
-                <td style="text-align:right; white-space:nowrap"
-                    :class="r.pending_amount ? 'pending' : 'muted'">
-                  {{ r.pending_lessons ? money(r.pending_amount) : '—' }}
+                <td class="num-cell" style="white-space:nowrap">{{ money(r.amount) }}</td>
+                <!-- ⚠️ 待上里混着「没填单价」的课时：绝不能让这一列长得像 ¥0 ——
+                     有未定价的就明写「未计费（N 节未填单价）」，有单价的照常显示金额。 -->
+                <td class="num-cell" style="white-space:nowrap">
+                  <template v-if="r.pending_no_rate">
+                    <span class="unbilled">未计费<small>（{{ r.pending_no_rate }} 节未填单价）</small></span>
+                    <div v-if="r.pending_lessons > r.pending_no_rate" class="small muted">
+                      另 {{ r.pending_lessons - r.pending_no_rate }} 节 {{ money(r.pending_amount) }}
+                    </div>
+                  </template>
+                  <template v-else-if="r.pending_lessons">{{ money(r.pending_amount) }}</template>
+                  <span v-else class="muted">—</span>
                 </td>
               </tr>
-              <tr>
+              <tr class="sum">
                 <td style="text-align:right; color:var(--text-2)">合计</td>
-                <td style="text-align:right; font-weight:600">{{ money(monthly.total_amount) }}</td>
-                <td style="text-align:right; font-weight:600" class="pending">{{ money(monthly.pending_total_amount) }}</td>
+                <td class="num-cell">{{ money(monthly.total_amount) }}</td>
+                <td class="num-cell pending">
+                  {{ money(monthly.pending_total_amount) }}
+                  <div v-if="monthly.pending_no_rate" class="small muted" style="font-weight:400">
+                    另有 {{ monthly.pending_no_rate }} 节未计费
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
-          <div v-if="monthly && monthly.pending_no_rate" class="small" style="margin-top:8px; color:var(--warning)">
-            ⚠️ 有 {{ monthly.pending_no_rate }} 节待上的课没填单价，金额没算进去 —— 补上单价后才会显示。
+          <div v-if="monthly && monthly.pending_no_rate" class="notice warn" style="margin-top:12px">
+            有 {{ monthly.pending_no_rate }} 节待上的课没填单价，金额没算进去 ——
+            上面记作「未计费」，不当成 ¥0；补上单价后才会显示。
           </div>
-          <div class="small muted" style="margin-top:10px">
+          <div class="small muted" style="margin-top:10px; line-height:1.75">
             <b>已上</b>＝已完成/补课，已经到手的钱；<b>待上</b>＝本月已排好、还没上的课，
             按排课时的单价预估，上完课会自动转到「已上」。请假、取消不计费但会留痕。
           </div>
@@ -503,7 +573,7 @@ export default {
           </label>
           <select v-model.number="form.student_id" @change="onStudentChange">
             <option :value="null">请选择</option>
-            <option v-for="s in state.students" :key="s.id" :value="s.id">
+            <option v-for="s in selectableStudents" :key="s.id" :value="s.id">
               {{ s.name }}<template v-if="s.grade"> · {{ s.grade }}</template>
             </option>
           </select>

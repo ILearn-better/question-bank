@@ -309,6 +309,14 @@ export default {
       return (n / 1024 / 1024).toFixed(2) + ' MB';
     }
 
+    // 左侧目录：点一下滚到对应那节，并记住当前项（B 方案新增，纯前端锚点）
+    const activeSec = ref('sec-sys');
+    function gotoSec(id) {
+      activeSec.value = id;
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
     onMounted(() => { load(); loadAi(); loadPaperTpls(); });
 
     return {
@@ -318,6 +326,7 @@ export default {
       paperTpls, copyPaperTpl, renamePaperTpl, removePaperTpl,
       ai, aiForm, aiTest, saveAi, clearAiKey, testAi,
       providers, aiProvider, curProvider, pickProvider, aiUrlWarn, aiDirty,
+      activeSec, gotoSec,
     };
   },
   template: `
@@ -328,21 +337,35 @@ export default {
       <button class="btn" @click="load">刷新</button>
     </div>
 
-    <div class="card">
+    <div class="set-wrap">
+      <aside class="set-toc">
+        <div class="cap">目录</div>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-sys' }" @click="gotoSec('sec-sys')">系统与数据</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-backup' }" @click="gotoSec('sec-backup')">备份</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-curr' }" @click="gotoSec('sec-curr')">体系</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-dim' }" @click="gotoSec('sec-dim')">能力维度</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-hwdim' }" @click="gotoSec('sec-hwdim')">作业维度</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-tpl' }" @click="gotoSec('sec-tpl')">卷种样式</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-ai' }" @click="gotoSec('sec-ai')">AI 润色</button>
+        <button class="toc-link" :class="{ 'is-on': activeSec === 'sec-entry' }" @click="gotoSec('sec-entry')">题库录题</button>
+      </aside>
+
+      <div class="set-body">
+    <div class="card sec-anchor" id="sec-sys">
       <h2>系统与数据</h2>
       <div v-if="!info" class="empty">加载中…</div>
       <template v-else>
         <div class="grid cols-4">
-          <div class="stat"><div class="v" style="font-size:17px">{{ info.app }}</div><div class="k">版本 {{ info.version }}</div></div>
-          <div class="stat"><div class="v mono" style="font-size:17px">{{ info.revision }}</div><div class="k">数据库结构版本（Alembic）</div></div>
+          <div class="stat"><div class="v">{{ info.app }}</div><div class="k">版本 {{ info.version }}</div></div>
+          <div class="stat"><div class="v mono">{{ info.revision }}</div><div class="k">数据库结构版本（Alembic）</div></div>
           <div class="stat">
-            <div class="v" style="font-size:17px" :style="info.db.journal_mode === 'wal' ? 'color:var(--success)' : 'color:var(--danger)'">
+            <div class="v" :style="info.db.journal_mode === 'wal' ? 'color:var(--success)' : 'color:var(--danger)'">
               {{ info.db.journal_mode }}
             </div>
             <div class="k">日志模式（wal = 读写不阻塞）</div>
           </div>
           <div class="stat">
-            <div class="v" style="font-size:17px" :style="info.db.foreign_keys ? 'color:var(--success)' : 'color:var(--danger)'">
+            <div class="v" :style="info.db.foreign_keys ? 'color:var(--success)' : 'color:var(--danger)'">
               {{ info.db.foreign_keys ? '已开启' : '未开启' }}
             </div>
             <div class="k">外键约束</div>
@@ -382,7 +405,7 @@ export default {
       </template>
     </div>
 
-    <div class="card">
+    <div class="card sec-anchor" id="sec-backup">
       <h2>备份</h2>
       <div class="small muted" style="margin-bottom:10px">
         使用 SQLite 官方备份接口，会把 WAL 中尚未合并的改动一并算进去 —— 因此比手工复制文件可靠。
@@ -405,7 +428,7 @@ export default {
     </div>
 
     <div class="grid cols-2">
-      <div class="card">
+      <div class="card sec-anchor" id="sec-curr">
         <h2>体系</h2>
         <div class="small muted" style="margin-bottom:10px">
           多体系是一等公民：新增一个体系只需在这里加一行，不用改任何代码。
@@ -428,7 +451,7 @@ export default {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card sec-anchor" id="sec-dim">
         <h2>能力维度</h2>
         <div class="small muted" style="margin-bottom:10px">
           家长报告雷达图的骨架。全部存数据库、不写死在代码里 ——
@@ -453,7 +476,7 @@ export default {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card sec-anchor" id="sec-hwdim">
       <h2>作业维度</h2>
       <div class="small muted" style="margin-bottom:10px">
         「交作业」那块打分用的维度，与上面的能力维度<strong>刻意分开两套</strong>：
@@ -478,7 +501,7 @@ export default {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card sec-anchor" id="sec-tpl">
       <h2>卷种样式</h2>
       <div class="small muted" style="margin-bottom:10px">
         出卷时的版面：抬头、字号、页边距、题号形态，以及按题型/难度分区
@@ -505,7 +528,7 @@ export default {
       </table>
     </div>
 
-    <div class="card">
+    <div class="card sec-anchor" id="sec-ai">
       <h2>AI 润色</h2>
       <div class="small muted" style="margin-bottom:10px">
         课后反馈里的「AI 润色」按钮用这里的配置。走的是 <strong>OpenAI 兼容</strong>接口，
@@ -597,13 +620,15 @@ export default {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card sec-anchor" id="sec-entry">
       <h2>题库录题</h2>
       <div class="small muted" style="margin-bottom:10px">
         试卷 PDF / Word 的分割录入功能保持原样，还没并进新的界面结构里（开发文档里的 Phase 5 会做）。
         现在通过一个独立页面进入，功能一点没减。
       </div>
       <a href="/entry.html" class="btn">打开录题工具 →</a>
+    </div>
+      </div>
     </div>
   </div>`,
 };
