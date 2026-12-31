@@ -230,6 +230,107 @@
   .job-card:hover { border-color: #c0c4cc; }
   .job-card.on { border-color: #409eff; background: #ecf5ff; }
   .job-meta { color: #909399; font-size: 12px; line-height: 1.7; }
+
+  /* ===== 改版 B · 静室排印（独立页：冷灰 + Element 蓝 → 本站纸墨） ===== */
+  :root {
+    --bg: #f3efe7; --panel: #fffdf8; --panel-2: #faf6ee; --border: #e9e1d2; --border-strong: #d8cdb9;
+    --text: #241f18; --text-2: #6f6555; --text-3: #9a8f7c; --primary: #1f6b52; --primary-weak: #e9f3ef;
+    --serif: Georgia, "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --el-color-primary: #1f6b52;
+    --el-color-primary-light-3: #2f8a6d;
+    --el-color-primary-light-5: #6aa894;
+    --el-color-primary-light-7: #a9cec0;
+    --el-color-primary-light-8: #c6ded4;
+    --el-color-primary-light-9: #e9f3ef;
+    --el-color-primary-dark-2: #195a45;
+    --el-color-success: #1a8a5f;
+    --el-color-warning: #b45309;
+    --el-color-danger: #c9473f;
+    --el-color-error: #c9473f;
+    --el-text-color-primary: #241f18;
+    --el-text-color-regular: #3c352b;
+    --el-text-color-secondary: #6f6555;
+    --el-text-color-placeholder: #a89c88;
+    --el-text-color-disabled: #b3a894;
+    --el-border-color: #d8cdb9;
+    --el-border-color-light: #e9e1d2;
+    --el-border-color-lighter: #ede6d9;
+    --el-border-color-extra-light: #f3ede2;
+    --el-fill-color-blank: #fffdf8;
+    --el-fill-color-light: #f4efe4;
+    --el-fill-color-lighter: #faf6ee;
+    --el-fill-color-extra-light: #fcfaf4;
+    --el-bg-color: #fffdf8;
+    --el-bg-color-page: #f3efe7;
+    --el-bg-color-overlay: #fffdf8;
+    --el-border-radius-base: 6px;
+    --el-border-radius-small: 5px;
+    --el-box-shadow-light: 0 8px 24px rgba(60, 45, 20, .12);
+  }
+  body { background: var(--bg); color: var(--text); }
+
+  /* 顶栏：像一页目录的页眉 */
+  .topbar { background: var(--bg); box-shadow: none; border-bottom: 1px solid var(--border-strong); padding: 14px 24px; }
+  .topbar h1 { font-family: var(--serif); font-size: 21px; font-weight: 700; letter-spacing: .03em; color: var(--text); }
+  .topbar .sub { color: var(--text-3); font-size: 12px; letter-spacing: .08em; }
+  .back-link { color: var(--text-2); font-size: 12.5px; border-bottom: 1px solid var(--border-strong); padding-bottom: 1px; }
+  .back-link:hover { color: var(--primary); border-bottom-color: var(--primary); }
+  .main { margin: 22px auto 80px; }
+  .panel-title { font-size: 12.5px; font-weight: 600; letter-spacing: .16em; color: var(--text-2); }
+  .hint { color: var(--text-2); font-size: 12px; line-height: 1.75; }
+  .muted-hint { color: var(--text-3); font-size: 12px; }
+  .empty-block { font-family: var(--serif); color: var(--text-2); }
+
+  /* 卡片 → 细线分区 */
+  .el-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+  .el-card__header { padding: 0 0 10px; border-bottom: 1px solid var(--border-strong); }
+  .el-card__body { padding: 14px 0 0; }
+  /* 页签：下划线式（与全站 .chip 一致） */
+  .el-tabs__header { margin-bottom: 12px; }
+  .el-tabs__nav-wrap::after { height: 1px; background: var(--border); }
+  .el-tabs__item { font-size: 13px; color: var(--text-2); }
+  .el-tabs__item.is-active { color: var(--text); font-weight: 600; }
+  .el-tabs__active-bar { background: var(--primary); height: 1.5px; }
+
+  .pick-bar { background: transparent; border: 0; border-left: 2px solid var(--primary); border-radius: 0; padding: 4px 0 4px 12px; }
+  .pick-bar b { color: var(--primary); }
+  .page-box { border-color: var(--border); border-radius: 0; }
+  .page-no-label { color: var(--text-3); font-size: 11px; letter-spacing: .1em; }
+  .page-ph { color: var(--text-3); }
+  .blk-card { border-color: var(--border); border-radius: 0; }
+  .blk-thumb { border-radius: 0; border-color: var(--border); }
+
+  /* 待审卡：一条细线一张校样；状态只在左侧画一条色线，不再整圈彩框 */
+  .item-card { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 14px 2px; margin-bottom: 0; background: transparent; }
+  .item-card.approved { border-color: var(--border); box-shadow: inset 2px 0 0 var(--success); }
+  .item-card.rejected { border-color: var(--border); opacity: .72; box-shadow: inset 2px 0 0 var(--border-strong); }
+  .item-card.failed { border-color: var(--border); box-shadow: inset 2px 0 0 var(--danger); }
+  .item-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .item-body { display: flex; gap: 12px; margin-top: 10px; }
+  .item-img img { border: 1px solid var(--border); border-radius: 0; }
+  .item-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .src-box textarea, .item-form textarea { border-radius: 5px; }
+  /* 已入库 / 已驳回：默认折叠成一行，点「展开」回看；处理完自动收起 */
+  .done-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
+  .done-row .done-txt { flex: 1; min-width: 0; }
+  .done-row .done-tag { color: var(--text-3); font-size: 11.5px; }
+  .done-row .done-tag.ok { color: var(--primary); }
+
+  /* 配图区：四行细线代替浅绿底块 */
+  .fig-box { background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 10px 0 0; margin-top: 10px; }
+  .fig-warn { color: #a5520a; font-size: 12px; }
+  .fig-thumb { border: 1px solid var(--border); border-radius: 0; }
+  .fig-cands { border-top: 1px dashed var(--border-strong); padding-top: 8px; margin-top: 8px; }
+  .fig-cand { border-color: var(--border); border-radius: 0; }
+  .fig-cand:hover { border-color: var(--primary); }
+  .fig-ack { border-top: 1px dashed var(--border-strong); padding-top: 8px; margin-top: 8px; }
+
+  /* 历史任务、其它列表行 */
+  .job-card { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+  .job-card.on { background: rgba(31, 107, 82, .06); box-shadow: inset 2px 0 0 var(--primary); }
+  .el-tag { border-radius: 3px; }
+  .el-alert { border-radius: 0; }
 </style>
 </head>
 <body>
@@ -262,7 +363,7 @@
         <el-card v-else shadow="never">
           <template #header>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <p class="panel-title">🤖 AI 整页识别（实验）</p>
+              <p class="panel-title">AI 整页识别（实验）</p>
               <el-tag size="small" type="info">{{ doc.filename }}</el-tag>
               <el-tag v-if="isImg" size="small" type="warning">图片·1 页</el-tag>
               <el-tag v-else-if="doc.scanned" size="small" type="warning">扫描版</el-tag>
@@ -369,7 +470,7 @@
         <el-card shadow="never" style="margin-bottom:16px">
           <template #header>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <p class="panel-title">🤖 AI 整页识别</p>
+              <p class="panel-title">AI 整页识别</p>
               <div style="flex:1"></div>
               <el-select v-model="curriculumId" placeholder="整批体系" size="small" style="width:150px">
                 <el-option v-for="c in curricula" :key="c.id" :value="c.id" :label="c.name"></el-option>
@@ -595,7 +696,22 @@
                       <span class="hint">{{ it.doc_filename ? '第 ' + it.page_no + ' 页' : '' }}</span>
                     </div>
 
-                    <div class="item-body">
+                    <!-- 已入库 / 已驳回：折成一行（题号 + 题型 + 状态），点「展开」回看改题；
+                         处理完那一刻自动收起，一屏能同时看见 4–5 张待审校样。 -->
+                    <div v-if="isDone(it)" class="done-row">
+                      <span class="done-txt">
+                        #{{ it.seq }} · {{ it.qtype }} · {{ it.difficulty }}
+                        <span v-if="it.status === 'approved'" class="done-tag ok">
+                          已写入题库{{ it.question_id ? '（题目 ' + it.question_id + '）' : '' }}
+                        </span>
+                        <span v-else class="done-tag">已驳回</span>
+                      </span>
+                      <el-button size="small" text @click="toggleDone(it)">
+                        {{ doneOpen[it.id] ? '收起' : '展开' }}
+                      </el-button>
+                    </div>
+
+                    <div class="item-body" v-if="!isDone(it) || doneOpen[it.id]">
                       <div class="item-img">
                         <img v-if="it.image" :src="it.image" alt="原貌图" @click="zoom(it.image)">
                         <template v-else>
@@ -796,7 +912,7 @@
                       </div>
                     </div>
 
-                    <div class="item-foot">
+                    <div class="item-foot" v-if="!isDone(it) || doneOpen[it.id]">
                       <el-button v-if="it.status === 'pending'" size="small" type="primary"
                                  @click="approve(it)">通过并入库</el-button>
                       <el-button v-if="it.status === 'pending'" size="small" plain
@@ -820,7 +936,7 @@
         <el-card shadow="never">
           <template #header>
             <div style="display:flex;align-items:center;gap:8px">
-              <p class="panel-title">🕘 历史任务</p>
+              <p class="panel-title">历史任务</p>
               <div style="flex:1"></div>
               <el-button size="small" text @click="loadJobs">刷新</el-button>
             </div>
@@ -1092,6 +1208,8 @@ const app = createApp({
       options: { qtypes: [], difficulties: [], confidences: [], max_tags: 4, workers: 3,
                  figure_keywords: [] },
       blocks: [],
+      // 已入库 / 已驳回的待审卡默认折叠：doneOpen = { itemId: true } 表示这一张被点开了
+      doneOpen: {},
       // 任务与审核
       tab: 'blocks',
       currentJob: null,
@@ -1214,6 +1332,9 @@ const app = createApp({
   mounted() { this.boot(); },
   beforeUnmount() { this.stopPoll(); this.teardownLazy(); },
   methods: {
+    // ---- 已入库 / 已驳回的待审卡折叠 ----
+    isDone(it) { return it.status === 'approved' || it.status === 'rejected'; },
+    toggleDone(it) { this.doneOpen = Object.assign({}, this.doneOpen, { [it.id]: !this.doneOpen[it.id] }); },
     async api(url, opt) {
       const res = await fetch(url, opt);
       if (!res.ok) {

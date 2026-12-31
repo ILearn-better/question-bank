@@ -234,6 +234,114 @@
   .ab-row-head { background: #f5f7fa; color: #909399; font-weight: bold; position: sticky; top: 0; z-index: 1; }
   .ab-row .st, .ab-row .an, .ab-row .state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ab-row .state em { font-style: normal; color: #909399; }
+
+  /* ===== 改版 B · 静室排印（独立页：把冷灰 + Element 蓝换成本站纸墨） ===== */
+  :root {
+    --bg: #f3efe7; --panel: #fffdf8; --panel-2: #faf6ee; --border: #e9e1d2; --border-strong: #d8cdb9;
+    --text: #241f18; --text-2: #6f6555; --text-3: #9a8f7c; --primary: #1f6b52; --primary-weak: #e9f3ef;
+    --serif: Georgia, "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --el-color-primary: #1f6b52;
+    --el-color-primary-light-3: #2f8a6d;
+    --el-color-primary-light-5: #6aa894;
+    --el-color-primary-light-7: #a9cec0;
+    --el-color-primary-light-8: #c6ded4;
+    --el-color-primary-light-9: #e9f3ef;
+    --el-color-primary-dark-2: #195a45;
+    --el-color-success: #1a8a5f;
+    --el-color-warning: #b45309;
+    --el-color-danger: #c9473f;
+    --el-color-error: #c9473f;
+    --el-text-color-primary: #241f18;
+    --el-text-color-regular: #3c352b;
+    --el-text-color-secondary: #6f6555;
+    --el-text-color-placeholder: #a89c88;
+    --el-text-color-disabled: #b3a894;
+    --el-border-color: #d8cdb9;
+    --el-border-color-light: #e9e1d2;
+    --el-border-color-lighter: #ede6d9;
+    --el-border-color-extra-light: #f3ede2;
+    --el-fill-color-blank: #fffdf8;
+    --el-fill-color-light: #f4efe4;
+    --el-fill-color-lighter: #faf6ee;
+    --el-fill-color-extra-light: #fcfaf4;
+    --el-bg-color: #fffdf8;
+    --el-bg-color-page: #f3efe7;
+    --el-bg-color-overlay: #fffdf8;
+    --el-border-radius-base: 6px;
+    --el-border-radius-small: 5px;
+    --el-box-shadow-light: 0 8px 24px rgba(60, 45, 20, .12);
+  }
+  body { background: var(--bg); color: var(--text); }
+
+  /* 顶栏：像一页目录的页眉 */
+  .topbar { background: var(--bg); box-shadow: none; border-bottom: 1px solid var(--border-strong); padding: 14px 24px; }
+  .topbar h1 { font-family: var(--serif); font-size: 21px; font-weight: 700; letter-spacing: .03em; color: var(--text); }
+  .topbar .sub { color: var(--text-3); font-size: 12px; letter-spacing: .08em; }
+  .back-link { color: var(--text-2); font-size: 12.5px; border-bottom: 1px solid var(--border-strong); padding-bottom: 1px; }
+  .back-link:hover { color: var(--primary); border-bottom-color: var(--primary); }
+  .main { margin: 22px auto 80px; }
+
+  /* 卡片 → 细线分区（左卷面 / 右表单） */
+  .el-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+  .el-card__header { padding: 0 0 10px; border-bottom: 1px solid var(--border-strong); }
+  .el-card__body { padding: 14px 0 0; }
+  .panel-title { font-size: 12.5px; font-weight: 600; letter-spacing: .16em; color: var(--text-2); }
+  .hint { color: var(--text-2); font-size: 12px; line-height: 1.75; }
+  .muted-hint { color: var(--text-3); font-size: 12px; }
+  .qform { background: transparent; border: 0; border-radius: 0; padding: 0; }
+
+  /* 内容块列表：细线行，选中用左侧墨绿竖条 */
+  .block-card { background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+    padding: 10px 2px; margin-bottom: 0; }
+  .block-card:hover { background: linear-gradient(90deg, rgba(31, 107, 82, .055), rgba(31, 107, 82, 0) 82%); }
+  .block-card.in-range { background: rgba(31, 107, 82, .07); border-color: var(--border); }
+  .block-card.edge { background: rgba(31, 107, 82, .09); border-color: var(--border); box-shadow: inset 2px 0 0 var(--primary); }
+  .block-idx { color: var(--primary); background: transparent; font-family: var(--mono); font-weight: 600; border-radius: 0; }
+  .block-card.edge .block-idx { background: transparent; color: var(--primary); }
+  .block-text { color: var(--text); font-family: var(--serif); font-size: 13.5px; line-height: 1.85; }
+
+  /* 预览 / 源码：左侧细线引文，不再套灰框 */
+  .prev-block { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 0 0 12px; background: transparent; }
+  .preview-box { background: transparent; border: 0; border-left: 2px solid var(--border-strong); border-radius: 0;
+    padding: 2px 0 2px 12px; font-family: var(--serif); }
+  .preview-box code { background: var(--panel-2); }
+  .preview-box pre { background: var(--panel-2); border: 1px solid var(--border); }
+
+  /* 勾选条、阶段指示、题目挑选列表 */
+  .pick-bar { background: transparent; border: 0; border-left: 2px solid var(--primary); border-radius: 0; padding: 4px 0 4px 12px; }
+  .pick-bar b { color: var(--primary); }
+  .stage-chip { background: transparent; border: 0; border-bottom: 1.5px solid transparent; border-radius: 0; padding: 3px 2px; color: var(--text-2); }
+  .stage-chip.on { background: transparent; color: var(--text); font-weight: 600; border-bottom-color: var(--primary); }
+  .stage-chip.done { background: transparent; color: var(--primary); border-bottom-color: var(--primary); }
+  .stage-arrow { color: var(--text-3); }
+  .pick-list { border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+  .pick-item { border-bottom: 1px solid var(--border); }
+  .pick-item:hover { background: rgba(31, 107, 82, .05); }
+  .pick-item.on { background: rgba(31, 107, 82, .08); }
+  .saved-item { background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 10px 2px; }
+  .ab-batch { border: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 0; padding: 10px 0; background: transparent; }
+  .ab-item { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 8px 0; background: transparent; }
+  .ab-table { border: 1px solid var(--border); border-radius: 0; }
+  .ab-row { border-bottom: 1px solid var(--border); }
+  .ab-row-head { background: var(--panel-2); color: var(--text-3); }
+  .crop-cell { border-color: var(--border); border-radius: 0; }
+  .crop-cell:hover { border-color: var(--primary); }
+  .crop-cell img { background: var(--panel-2); }
+  .del-box { background: var(--panel-2); border-color: var(--border); }
+  .shot { border-color: var(--border); border-radius: 0; background: var(--panel-2); }
+  .shot-no { background: var(--primary); border-radius: 0; }
+
+  /* 卷面上的选区：蓝 → 墨绿；红 / 橙是语义色（分界线 / 终点线）不动 */
+  .seg-band.odd { background: rgba(31, 107, 82, .05); }
+  .seg-band.sel { background: rgba(31, 107, 82, .16); box-shadow: inset 0 0 0 2px var(--primary); }
+  .seg-chip { background: var(--primary); border-radius: 0; }
+  .mark-band { background: rgba(31, 107, 82, .14); box-shadow: inset 0 0 0 1px rgba(31, 107, 82, .5); }
+  .crop-rect { border-color: #1a8a5f; background: rgba(26, 138, 95, .12); }
+  .spin { border-color: var(--primary-weak); border-top-color: var(--primary); }
+  .page-box { border-color: var(--border); border-radius: 0; }
+  .page-no-label { color: var(--text-3); font-size: 11px; letter-spacing: .1em; }
+  .empty-block { font-family: var(--serif); color: var(--text-2); }
 </style>
 </head>
 <body>
@@ -263,7 +371,7 @@
         <el-card shadow="never">
           <template #header>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <p class="panel-title" style="margin:0">📄 文档</p>
+              <p class="panel-title" style="margin:0">文档</p>
               <el-tag v-if="doc" size="small" type="info">{{ doc.filename }}</el-tag>
               <el-tag v-if="isImg" size="small" type="warning">图片</el-tag>
               <el-tag v-else-if="isScanned" size="small" type="warning">扫描版</el-tag>
@@ -303,8 +411,8 @@
               <template v-if="hasPreview">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
                   <el-radio-group v-model="wordTool" size="small">
-                    <el-radio-button value="text">📝 行标记</el-radio-button>
-                    <el-radio-button value="image">📷 图片选择</el-radio-button>
+                    <el-radio-button value="text">行标记</el-radio-button>
+                    <el-radio-button value="image">图片选择</el-radio-button>
                   </el-radio-group>
                   <el-checkbox v-model="snapToGaps" size="small">吸附到行间空隙</el-checkbox>
                   <div style="flex:1"></div>
@@ -356,10 +464,10 @@
             <template v-else>
               <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
                 <el-radio-group v-model="tool" size="small" v-if="!isScanned">
-                  <el-radio-button value="divider">✂️ 分界线</el-radio-button>
-                  <el-radio-button value="crop">📷 框选截图</el-radio-button>
+                  <el-radio-button value="divider">分界线</el-radio-button>
+                  <el-radio-button value="crop">框选截图</el-radio-button>
                 </el-radio-group>
-                <el-tag v-else type="warning" effect="plain" size="small">📷 截图模式</el-tag>
+                <el-tag v-else type="warning" effect="plain" size="small">截图模式</el-tag>
                 <el-button v-if="!isScanned" size="small" @click="autoSegment">自动识别题号</el-button>
                 <el-button v-if="!isScanned" size="small" type="danger" plain @click="clearDividers">清空分界线</el-button>
                 <span v-if="!isScanned" class="hint" style="margin:0">已选 {{ selectedSegs.length }} 段</span>
@@ -430,7 +538,7 @@
         <el-card shadow="never" class="qform-card">
           <template #header>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <p class="panel-title" style="margin:0">{{ answerMode ? '🔧 给已录题目补答案' : '✏️ 题目预览与入库' }}</p>
+              <p class="panel-title" style="margin:0">{{ answerMode ? '给已录题目补答案' : '题目预览与入库' }}</p>
               <div style="flex:1"></div>
               <!-- 两步走：先在左侧圈题目，确认后再圈答案。点一下可来回切 -->
               <div class="stage-bar" v-if="!answerMode">
@@ -451,7 +559,7 @@
               </div>
               <div class="ab-batch">
                 <div class="ab-head" style="cursor:pointer" @click="abOpen = !abOpen">
-                  <b>🔁 批量补录答案与解析</b>
+                  <b>批量补录答案与解析</b>
                   <span class="muted-hint">给题库里已有的题重读原页，把答案与解析补齐</span>
                   <div style="flex:1"></div>
                   <span class="muted-hint">{{ abOpen ? '收起' : '展开' }}</span>
@@ -520,7 +628,7 @@
                 </div>
                 <div v-if="!pickLoading && !pickList.length" class="empty-block">没有符合条件的题目</div>
               </div>
-              <div v-if="editingId" class="hint" style="margin:10px 0;color:#409eff">
+              <div v-if="editingId" class="hint" style="margin:10px 0;color:var(--primary)">
                 正在补答案：{{ briefQ({ content: editingStem }) }}
                 <img v-if="editingImage" :src="editingImage" alt="题目原貌图"
                      style="max-width:100%;margin-top:6px;border:1px solid #ebeef5;border-radius:4px">
@@ -528,7 +636,7 @@
 
               <div v-if="editingId" class="ab-batch" style="margin-top:10px">
                 <div class="ab-head">
-                  <b>🔍 AI 从原页重读</b>
+                  <b>AI 从原页重读</b>
                   <span class="muted-hint">读这道题所在的那一页，把【答案】【详解】抄回来（只填表单，点「保存答案」才写库）</span>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
